@@ -1,6 +1,5 @@
 package br.com.ebd2.auditoria.repository;
 
-import java.io.IOException;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.LocalDate;
@@ -9,20 +8,21 @@ import java.util.List;
 import java.util.UUID;
 
 import br.com.ebd2.auditoria.dto.AuditoriaResponse;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 @Repository
 public class AuditoriaRepository {
 
     private final JdbcTemplate jdbc;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper jsonMapper;
 
-    public AuditoriaRepository(JdbcTemplate jdbc, ObjectMapper objectMapper) {
+    public AuditoriaRepository(JdbcTemplate jdbc, JsonMapper jsonMapper) {
         this.jdbc = jdbc;
-        this.objectMapper = objectMapper;
+        this.jsonMapper = jsonMapper;
     }
 
     public long contar(LocalDate de, LocalDate ate, String entidade) {
@@ -82,8 +82,8 @@ public class AuditoriaRepository {
             return null;
         }
         try {
-            return objectMapper.readTree(valor);
-        } catch (IOException erro) {
+            return jsonMapper.readTree(valor);
+        } catch (JacksonException erro) {
             throw new SQLException("Dados JSON inválidos no log de auditoria", erro);
         }
     }
