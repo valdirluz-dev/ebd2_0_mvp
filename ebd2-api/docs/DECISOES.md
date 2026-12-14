@@ -8,3 +8,4 @@
 - B3 usa JDBC nativo para calendário, aulas, eventos, períodos e semestres; as entidades JPA não saem pela API e os gatilhos PostgreSQL existentes continuam responsáveis pelas invariantes de contiguidade e competência das datas.
 - Na fatia B3, calendário mensal é público; detalhes de aula, períodos e semestres seguem o contrato de autorização da API.
 - B4 expõe critérios por código; o histórico de frequência retorna `justificativa: null` até a fatia de justificativas.
+- B5 grava visitantes e dracmas por JDBC; notificações aguardam a implementação da camada de comunicação.
