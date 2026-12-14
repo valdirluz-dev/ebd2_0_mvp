@@ -38,6 +38,15 @@
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/comum/web/ErroApiException.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/comum/web/GlobalExceptionHandler.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/comum/web/RequestContextFilter.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/frequencia/controller/FrequenciaController.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/frequencia/dto/AtualizarFrequenciasRequest.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/frequencia/dto/CriterioResponse.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/frequencia/dto/CriteriosAnterioresResponse.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/frequencia/dto/FrequenciaAlunoResponse.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/frequencia/dto/FrequenciaAulaResponse.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/frequencia/dto/LancarCriteriosRequest.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/frequencia/repository/FrequenciaRepository.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/frequencia/service/FrequenciaService.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/usuario/controller/UsuarioController.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/usuario/dto/AlunoResponse.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/usuario/dto/AtualizarAlunoRequest.java

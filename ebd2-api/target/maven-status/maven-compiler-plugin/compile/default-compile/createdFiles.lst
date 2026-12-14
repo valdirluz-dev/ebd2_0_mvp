@@ -1,13 +1,13 @@
 br/com/ebd2/acesso/dto/UsuarioLoginResponse.class
+br/com/ebd2/acesso/dto/TrocarSenhaRequest.class
+br/com/ebd2/Ebd2ApiApplication.class
+br/com/ebd2/acesso/dto/TokensResponse.class
+br/com/ebd2/acesso/dto/LoginResponse.class
 br/com/ebd2/acesso/service/AuthService.class
 br/com/ebd2/acesso/controller/AuthController.class
 br/com/ebd2/acesso/service/AuthService$TokenOpaco.class
 br/com/ebd2/acesso/dto/LoginRequest.class
-br/com/ebd2/acesso/dto/TrocarSenhaRequest.class
-br/com/ebd2/Ebd2ApiApplication.class
 br/com/ebd2/acesso/dto/RefreshRequest.class
 br/com/ebd2/usuario/repository/UsuarioRepository.class
 br/com/ebd2/acesso/dto/MeResponse.class
 br/com/ebd2/usuario/repository/UsuarioRepository$LoginFalha.class
-br/com/ebd2/acesso/dto/TokensResponse.class
-br/com/ebd2/acesso/dto/LoginResponse.class
