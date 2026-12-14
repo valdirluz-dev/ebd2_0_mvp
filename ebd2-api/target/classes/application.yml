@@ -22,3 +22,4 @@ springdoc:
 
 app:
   cors-origins: ${CORS_ORIGENS:http://localhost:5173,http://localhost:3000}
+  JWT_SECRET: ${JWT_SECRET}

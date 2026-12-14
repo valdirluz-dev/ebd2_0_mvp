@@ -6,3 +6,4 @@ spring:
 
 app:
   cors-origins: ${CORS_ORIGENS:http://localhost:5173,http://localhost:3000}
+  JWT_SECRET: ${JWT_SECRET:dev-local-only-nao-usar-em-producao-32-ou-mais-caracteres}
