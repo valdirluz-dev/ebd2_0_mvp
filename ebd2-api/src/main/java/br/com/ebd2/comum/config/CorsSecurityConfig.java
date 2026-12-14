@@ -85,6 +85,7 @@ public class CorsSecurityConfig {
                                 "/swagger-ui/**", "/v3/api-docs/**",
                                 "/api/v1/auth/login", "/api/v1/auth/refresh",
                                 "/api/v1/calendario").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/rankings/**").permitAll()
                         .anyRequest().authenticated())
                 .addFilterBefore(new JwtAuthenticationFilter(jwtService, revokedSessions, jsonMapper),
                         UsernamePasswordAuthenticationFilter.class)

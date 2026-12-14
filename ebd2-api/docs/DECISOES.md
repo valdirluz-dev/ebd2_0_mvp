@@ -9,3 +9,4 @@
 - Na fatia B3, calendário mensal é público; detalhes de aula, períodos e semestres seguem o contrato de autorização da API.
 - B4 expõe critérios por código; o histórico de frequência retorna `justificativa: null` até a fatia de justificativas.
 - B5 grava visitantes e dracmas por JDBC; notificações aguardam a implementação da camada de comunicação.
+- B6 considera os motivos de inelegibilidade nesta prioridade: sem frequência, frequência abaixo do mínimo e falta injustificada nas três últimas aulas.
