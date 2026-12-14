@@ -134,7 +134,8 @@ public class GlobalExceptionHandler {
         for (String nome : List.of(
                 "ck_usuario_saldo", "uq_usuario_nome_usuario_ci", "uq_aula_tipo_data",
                 "uq_lancamento_criterio_aula", "uq_visita_visitante_aula",
-                "uq_lancamento_aniversario", "ex_periodo_sem_sobreposicao")) {
+                "uq_lancamento_aniversario", "ex_periodo_sem_sobreposicao",
+                "uq_periodo_tipo_rotulo")) {
             if (mensagem.contains(nome)) {
                 return nome;
             }
@@ -157,6 +158,8 @@ public class GlobalExceptionHandler {
                     "Visita já registrada para esta aula");
             case "ex_periodo_sem_sobreposicao" -> conflito("PERIODO_SOBREPOSTO",
                     "O período se sobrepõe a outro período");
+            case "uq_periodo_tipo_rotulo" -> conflito("PERIODO_ROTULO_EM_USO",
+                    "Já existe um período com esse rótulo");
             default -> null;
         };
     }
@@ -177,6 +180,12 @@ public class GlobalExceptionHandler {
         if ("P0001".equals(sqlState)) {
             if (mensagem.contains("encerrado")) {
                 return conflito("PERIODO_ENCERRADO", "O período está encerrado");
+            }
+            if (mensagem.contains("Sem período") || mensagem.contains("sem período")) {
+                return conflito("SEM_PERIODO_PARA_DATA", "Não existe período para a data informada");
+            }
+            if (mensagem.contains("AULA_COM_REGISTROS") || mensagem.contains("possui registros")) {
+                return conflito("AULA_COM_REGISTROS", "A aula possui frequência, visita ou lançamento");
             }
             if (mensagem.contains("já passou")) {
                 return conflito("AULA_PASSADA", "A data da aula já passou");

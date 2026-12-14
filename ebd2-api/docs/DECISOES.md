@@ -5,3 +5,5 @@
 - Posições de ranking no perfil público ficam nulas até a regra e o serviço de ranking serem implementados.
 - A listagem de alunos usa `page=0`, `size=20` por padrão e limita `size` a 100.
 - `JWT_SECRET` é lido de `app.JWT_SECRET` (`${JWT_SECRET}` em `application.yml`, sem padrão: produção falha sem a variável). O perfil `local` define um padrão fictício sobrescrevível por `JWT_SECRET`, só para desenvolvimento; o Spring Boot não carrega `.env` automaticamente, então o `.env.example` é apenas referência para exportar as variáveis no shell.
+- B3 usa JDBC nativo para calendário, aulas, eventos, períodos e semestres; as entidades JPA não saem pela API e os gatilhos PostgreSQL existentes continuam responsáveis pelas invariantes de contiguidade e competência das datas.
+- Na fatia B3, calendário mensal é público; detalhes de aula, períodos e semestres seguem o contrato de autorização da API.
