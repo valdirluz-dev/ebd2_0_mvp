@@ -90,9 +90,20 @@ public class FrequenciaRepository {
 
     public List<FrequenciaAlunoResponse> listarHistorico(UUID alunoId, UUID periodoId, String situacao) {
         StringBuilder sql = new StringBuilder("""
-                select f.id as frequencia_id, f.aula_id, a.data, a.tipo, f.situacao
+                select f.id as frequencia_id, f.aula_id, a.data, a.tipo, f.situacao,
+                       jf.status as justificativa_status, jf.rejeicoes as justificativa_rejeicoes
                   from frequencia f
                   join aula a on a.id = f.aula_id
+                  left join lateral (
+                      select j.status,
+                             (select count(*)
+                                from justificativa_falta jr
+                               where jr.frequencia_id = f.id and jr.status = 'REJEITADA') as rejeicoes
+                        from justificativa_falta j
+                       where j.frequencia_id = f.id
+                       order by j.created_at desc, j.id desc
+                       limit 1
+                  ) jf on true
                  where f.aluno_id = ?
                 """);
         List<Object> parametros = new ArrayList<>();
@@ -118,7 +129,10 @@ public class FrequenciaRepository {
                 rs.getDate("data").toLocalDate(),
                 rs.getString("tipo"),
                 rs.getString("situacao"),
-                null), parametros.toArray());
+                rs.getString("justificativa_status") == null ? null
+                        : new FrequenciaAlunoResponse.Justificativa(
+                                rs.getString("justificativa_status"),
+                                rs.getInt("justificativa_rejeicoes"))), parametros.toArray());
     }
 
     public List<CriterioResponse> listarCriterios() {

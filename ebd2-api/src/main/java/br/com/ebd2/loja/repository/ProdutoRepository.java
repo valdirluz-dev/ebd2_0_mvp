@@ -1,0 +1,80 @@
+package br.com.ebd2.loja.repository;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import br.com.ebd2.loja.dto.ProdutoResponse;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public class ProdutoRepository {
+
+    private final JdbcTemplate jdbc;
+
+    public ProdutoRepository(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    public List<ProdutoResponse> listar(String tipo, boolean incluirInativos) {
+        StringBuilder sql = new StringBuilder("""
+                select id, nome, descricao, tipo, preco, imagem_url, ativo
+                  from produto
+                 where true
+                """);
+        List<Object> parametros = new ArrayList<>();
+        if (tipo != null) {
+            sql.append(" and tipo = ?");
+            parametros.add(tipo);
+        }
+        if (!incluirInativos) {
+            sql.append(" and ativo = true");
+        }
+        sql.append(" order by lower(nome), id");
+        return jdbc.query(sql.toString(), ProdutoRepository::mapearProduto, parametros.toArray());
+    }
+
+    public Optional<ProdutoResponse> buscar(UUID id) {
+        return jdbc.query("""
+                select id, nome, descricao, tipo, preco, imagem_url, ativo
+                  from produto
+                 where id = ?
+                """, ProdutoRepository::mapearProduto, id).stream().findFirst();
+    }
+
+    public UUID criar(String nome, String descricao, String tipo,
+            Integer precoDracmas, String imagemUrl) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("""
+                insert into produto (id, nome, descricao, tipo, preco, imagem_url, ativo)
+                values (?, ?, ?, ?, ?, ?, true)
+                """, id, nome, descricao, tipo, precoDracmas, imagemUrl);
+        return id;
+    }
+
+    public void atualizar(UUID id, String nome, String descricao,
+            Integer precoDracmas, String imagemUrl, boolean ativo) {
+        jdbc.update("""
+                update produto
+                   set nome = ?, descricao = ?, preco = ?, imagem_url = ?, ativo = ?
+                 where id = ?
+                """, nome, descricao, precoDracmas, imagemUrl, ativo, id);
+    }
+
+    private static ProdutoResponse mapearProduto(java.sql.ResultSet rs, int rowNum)
+            throws java.sql.SQLException {
+        Integer preco = rs.getObject("preco", Integer.class);
+        String situacaoPreco = preco == null ? "EM_BREVE" : preco == 0 ? "GRATUITO" : "COM_PRECO";
+        return new ProdutoResponse(
+                rs.getObject("id", UUID.class),
+                rs.getString("nome"),
+                rs.getString("descricao"),
+                rs.getString("tipo"),
+                preco,
+                situacaoPreco,
+                rs.getString("imagem_url"),
+                rs.getBoolean("ativo"));
+    }
+}
