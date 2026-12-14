@@ -1,3 +1,4 @@
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/test/java/br/com/ebd2/acesso/service/AuthServiceTest.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/test/java/br/com/ebd2/comum/controller/HealthControllerTest.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/test/java/br/com/ebd2/comum/security/JwtServiceTest.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/test/java/br/com/ebd2/usuario/service/UsuarioServiceTest.java

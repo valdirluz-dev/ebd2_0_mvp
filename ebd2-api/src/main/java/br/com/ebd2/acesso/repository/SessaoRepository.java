@@ -26,8 +26,8 @@ public class SessaoRepository {
                 select rt.sessao_id, rt.expira_em as refresh_expira_em, rt.usado_em,
                        s.expira_em as sessao_expira_em, s.revogada_em, s.usuario_id,
                        u.id, u.nome_usuario, u.nome, u.perfil, u.senha_hash, u.deve_trocar_senha,
-                       u.data_nascimento, u.bio, null::text as foto_url, u.ativo,
-                       u.tentativas_login_falhas as tentativas_login, u.bloqueado_ate
+                       u.data_nascimento, u.bio, u.foto_caminho as foto_url, u.ativo,
+                       u.tentativas_login_falhas as tentativas_login, u.bloqueado_ate, u.saldo_dracmas
                   from refresh_token rt
                   join sessao s on s.id = rt.sessao_id
                   join usuario u on u.id = s.usuario_id
@@ -40,8 +40,8 @@ public class SessaoRepository {
                 select rt.sessao_id, rt.expira_em as refresh_expira_em, rt.usado_em,
                        s.expira_em as sessao_expira_em, s.revogada_em, s.usuario_id,
                        u.id, u.nome_usuario, u.nome, u.perfil, u.senha_hash, u.deve_trocar_senha,
-                       u.data_nascimento, u.bio, null::text as foto_url, u.ativo,
-                       u.tentativas_login_falhas as tentativas_login, u.bloqueado_ate
+                       u.data_nascimento, u.bio, u.foto_caminho as foto_url, u.ativo,
+                       u.tentativas_login_falhas as tentativas_login, u.bloqueado_ate, u.saldo_dracmas
                   from refresh_token rt
                   join sessao s on s.id = rt.sessao_id
                   join usuario u on u.id = s.usuario_id

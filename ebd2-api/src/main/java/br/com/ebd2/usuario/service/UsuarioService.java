@@ -1,0 +1,212 @@
+package br.com.ebd2.usuario.service;
+
+import java.net.URI;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.regex.Pattern;
+
+import br.com.ebd2.acesso.dto.MeResponse;
+import br.com.ebd2.comum.security.RevokedSessionRegistry;
+import br.com.ebd2.comum.security.UsuarioLogado;
+import br.com.ebd2.comum.security.UsuarioPrincipal;
+import br.com.ebd2.comum.web.ErroApiException;
+import br.com.ebd2.usuario.dto.AlunoResponse;
+import br.com.ebd2.usuario.dto.AtualizarAlunoRequest;
+import br.com.ebd2.usuario.dto.CriarAlunoRequest;
+import br.com.ebd2.usuario.dto.PaginaResponse;
+import br.com.ebd2.usuario.dto.PatchMeRequest;
+import br.com.ebd2.usuario.dto.PerfilPublicoResponse;
+import br.com.ebd2.usuario.dto.SenhaTemporariaRequest;
+import br.com.ebd2.usuario.repository.UsuarioRepository;
+import br.com.ebd2.usuario.repository.UsuarioRepository.AlunoResumo;
+import br.com.ebd2.usuario.repository.UsuarioRepository.PerfilPublico;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import tools.jackson.databind.JsonNode;
+
+@Service
+public class UsuarioService {
+
+    private static final Pattern NOME_USUARIO = Pattern.compile("^[A-Za-z0-9._-]{3,30}$");
+
+    private final UsuarioRepository usuarios;
+    private final UsuarioWriteService writes;
+    private final RevokedSessionRegistry revokedSessions;
+    private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder(10);
+
+    public UsuarioService(UsuarioRepository usuarios, UsuarioWriteService writes,
+            RevokedSessionRegistry revokedSessions) {
+        this.usuarios = usuarios;
+        this.writes = writes;
+        this.revokedSessions = revokedSessions;
+    }
+
+    public MeResponse atualizarMeuPerfil(PatchMeRequest request) {
+        UsuarioPrincipal principal = exigirUsuarioLogado();
+        JsonNode campos = request == null ? null : request.campos();
+        if (campos == null || !campos.isObject()) {
+            throw validacao("O corpo da requisição deve ser um objeto");
+        }
+        validarCamposPermitidos(campos, List.of("nomeUsuario", "bio", "fotoUrl"));
+        if (campos.isEmpty()) {
+            throw validacao("Informe ao menos um campo para atualizar");
+        }
+
+        var usuario = usuarios.buscarPorId(principal.id())
+                .orElseThrow(() -> naoEncontrado("Usuário"));
+        String nomeUsuario = campos.has("nomeUsuario")
+                ? textoObrigatorio(campos.get("nomeUsuario"), "nomeUsuario")
+                : usuario.nomeUsuario();
+        if (!NOME_USUARIO.matcher(nomeUsuario).matches()) {
+            throw validacao("Use de 3 a 30 letras, números, ponto, hífen ou sublinhado");
+        }
+        String bio = campos.has("bio")
+                ? textoOpcional(campos.get("bio"), "bio", 300)
+                : usuario.bio();
+        String fotoUrl = campos.has("fotoUrl")
+                ? validarFoto(campos.get("fotoUrl"))
+                : usuario.fotoUrl();
+
+        writes.atualizarPerfil(principal.id(), nomeUsuario, bio, fotoUrl);
+        var atualizado = usuarios.buscarPorId(principal.id())
+                .orElseThrow(() -> naoEncontrado("Usuário"));
+        return new MeResponse(atualizado.id(), atualizado.nomeUsuario(), atualizado.nome(),
+                atualizado.perfil(), atualizado.dataNascimento(), atualizado.bio(),
+                atualizado.fotoUrl(), atualizado.deveTrocarSenha());
+    }
+
+    public AlunoResponse criarAluno(CriarAlunoRequest request) {
+        UUID id = writes.criarAluno(request.nomeUsuario(), request.nome(), request.dataNascimento(),
+                passwordEncoder.encode(request.senhaTemporaria()));
+        return buscarAluno(id);
+    }
+
+    public PaginaResponse<AlunoResponse> listarAlunos(String q, Boolean ativo, int pagina, int tamanho) {
+        if (pagina < 0 || tamanho < 1 || tamanho > 100) {
+            throw validacao("A paginação solicitada é inválida");
+        }
+        long total = usuarios.contarAlunos(q, ativo);
+        List<AlunoResponse> alunos = usuarios.listarAlunos(q, ativo, tamanho, (long) pagina * tamanho)
+                .stream().map(UsuarioService::respostaAluno).toList();
+        int paginas = total == 0 ? 0 : (int) ((total + tamanho - 1) / tamanho);
+        return new PaginaResponse<>(alunos, pagina, tamanho, total, paginas);
+    }
+
+    public PerfilPublicoResponse buscarPerfilPublico(UUID id) {
+        PerfilPublico perfil = usuarios.buscarPerfilPublico(id)
+                .orElseThrow(() -> naoEncontrado("Aluno"));
+        return new PerfilPublicoResponse(perfil.id(), perfil.nomeUsuario(), perfil.bio(),
+                perfil.fotoUrl(), null, null);
+    }
+
+    public AlunoResponse buscarAluno(UUID id) {
+        return usuarios.buscarAluno(id).map(UsuarioService::respostaAluno)
+                .orElseThrow(() -> naoEncontrado("Aluno"));
+    }
+
+    public AlunoResponse atualizarAluno(UUID id, AtualizarAlunoRequest request) {
+        exigirAluno(id);
+        writes.atualizarAluno(id, request.nome(), request.dataNascimento(), request.bio());
+        return buscarAluno(id);
+    }
+
+    public void removerFoto(UUID id) {
+        exigirAluno(id);
+        writes.removerFoto(id);
+    }
+
+    public void atualizarAtivo(UUID id, boolean ativo) {
+        UsuarioPrincipal principal = exigirUsuarioLogado();
+        if (!ativo && principal.id().equals(id)) {
+            throw new ErroApiException(HttpStatus.FORBIDDEN, "SEM_PERMISSAO",
+                    "O professor não pode desativar a própria conta");
+        }
+        exigirAluno(id);
+        writes.atualizarAtivo(id, ativo).forEach(revokedSessions::revogar);
+    }
+
+    public void definirSenhaTemporaria(UUID id, SenhaTemporariaRequest request) {
+        exigirAluno(id);
+        writes.definirSenhaTemporaria(id, passwordEncoder.encode(request.senhaTemporaria()))
+                .forEach(revokedSessions::revogar);
+    }
+
+    public void revogarSessoes(UUID id) {
+        exigirAluno(id);
+        writes.revogarSessoes(id).forEach(revokedSessions::revogar);
+    }
+
+    private void exigirAluno(UUID id) {
+        if (usuarios.buscarAluno(id).isEmpty()) {
+            throw naoEncontrado("Aluno");
+        }
+    }
+
+    private UsuarioPrincipal exigirUsuarioLogado() {
+        UsuarioPrincipal usuario = UsuarioLogado.usuarioAtual();
+        if (usuario == null) {
+            throw new ErroApiException(HttpStatus.UNAUTHORIZED,
+                    "TOKEN_AUSENTE_OU_INVALIDO", "Autenticação necessária");
+        }
+        return usuario;
+    }
+
+    private static AlunoResponse respostaAluno(AlunoResumo aluno) {
+        return new AlunoResponse(aluno.id(), aluno.nomeUsuario(), aluno.nome(),
+                aluno.dataNascimento(), aluno.bio(), aluno.fotoUrl(), aluno.ativo(), aluno.saldo());
+    }
+
+    private String textoObrigatorio(JsonNode campo, String nome) {
+        if (campo == null || !campo.isTextual() || campo.asString().isBlank()) {
+            throw validacao("O campo " + nome + " deve ser um texto não vazio");
+        }
+        return campo.asString();
+    }
+
+    private String textoOpcional(JsonNode campo, String nome, int tamanhoMaximo) {
+        if (campo == null || campo.isNull()) {
+            return null;
+        }
+        if (!campo.isTextual() || campo.asString().length() > tamanhoMaximo) {
+            throw validacao("O campo " + nome + " deve ser um texto de até " + tamanhoMaximo + " caracteres");
+        }
+        return campo.asString();
+    }
+
+    private String validarFoto(JsonNode campo) {
+        String fotoUrl = textoOpcional(campo, "fotoUrl", 255);
+        if (fotoUrl == null) {
+            return null;
+        }
+        URI uri;
+        try {
+            uri = URI.create(fotoUrl);
+        } catch (IllegalArgumentException exception) {
+            throw validacao("A foto deve usar uma URL HTTPS válida");
+        }
+        if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null
+                || uri.getHost().isBlank()) {
+            throw validacao("A foto deve usar uma URL HTTPS válida");
+        }
+        return fotoUrl;
+    }
+
+    private void validarCamposPermitidos(JsonNode campos, List<String> permitidos) {
+        campos.propertyNames().forEach(nome -> {
+            if (!permitidos.contains(nome)) {
+                throw validacao("Campo não permitido: " + nome);
+            }
+        });
+    }
+
+    private ErroApiException validacao(String mensagem) {
+        return new ErroApiException(HttpStatus.BAD_REQUEST, "VALIDACAO", mensagem, Map.of());
+    }
+
+    private ErroApiException naoEncontrado(String tipo) {
+        return new ErroApiException(HttpStatus.NOT_FOUND, "NAO_ENCONTRADO", tipo + " não encontrado");
+    }
+}
