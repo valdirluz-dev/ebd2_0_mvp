@@ -12,3 +12,4 @@
 - B6 considera os motivos de inelegibilidade nesta prioridade: sem frequência, frequência abaixo do mínimo e falta injustificada nas três últimas aulas.
 - B7 arquiva o cálculo ao encerrar, consulta ao vivo enquanto aberto e remove o snapshot ao reabrir.
 - B8 grava justificativas e produtos pelo esquema existente; o limite de rejeições fica a cargo do gatilho do banco, e notificações aguardam a camada de comunicação.
+- B9 parte 2 lista versículos autenticados, recebe lotes como `{versiculos:[...]}` e mantém notificações isoladas pelo destinatário; datas de auditoria incluem os dias informados.
