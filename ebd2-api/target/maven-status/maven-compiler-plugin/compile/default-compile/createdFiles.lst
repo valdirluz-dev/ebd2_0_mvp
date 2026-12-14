@@ -1,0 +1,4 @@
+br/com/ebd2/Ebd2ApiApplication.class
+br/com/ebd2/comum/controller/HealthController.class
+br/com/ebd2/comum/controller/HealthController$HealthResponse.class
+br/com/ebd2/comum/config/CorsSecurityConfig.class

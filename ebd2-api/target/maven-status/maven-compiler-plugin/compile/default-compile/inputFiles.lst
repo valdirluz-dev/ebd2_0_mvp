@@ -1,0 +1,3 @@
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/Ebd2ApiApplication.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/comum/config/CorsSecurityConfig.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/comum/controller/HealthController.java
