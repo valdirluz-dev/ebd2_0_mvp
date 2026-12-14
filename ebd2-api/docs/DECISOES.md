@@ -10,3 +10,4 @@
 - B4 expõe critérios por código; o histórico de frequência retorna `justificativa: null` até a fatia de justificativas.
 - B5 grava visitantes e dracmas por JDBC; notificações aguardam a implementação da camada de comunicação.
 - B6 considera os motivos de inelegibilidade nesta prioridade: sem frequência, frequência abaixo do mínimo e falta injustificada nas três últimas aulas.
+- B7 arquiva o cálculo ao encerrar, consulta ao vivo enquanto aberto e remove o snapshot ao reabrir.

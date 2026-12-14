@@ -52,6 +52,7 @@
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/ranking/controller/RankingController.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/ranking/dto/DesempenhoResponse.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/ranking/dto/RankingResponse.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/ranking/dto/ResultadoTrimestralResponse.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/ranking/repository/RankingRepository.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/ranking/service/RankingService.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/usuario/controller/UsuarioController.java

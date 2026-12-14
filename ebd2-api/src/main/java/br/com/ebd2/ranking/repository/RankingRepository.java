@@ -5,10 +5,12 @@ import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import br.com.ebd2.ranking.EscopoRanking;
 import br.com.ebd2.ranking.TipoRanking;
+import br.com.ebd2.ranking.dto.ResultadoTrimestralResponse;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -33,6 +35,150 @@ public class RankingRepository {
                 rs.getString("rotulo"),
                 rs.getDate("data_inicio").toLocalDate(),
                 rs.getDate("data_fim").toLocalDate()), hoje).stream().findFirst();
+    }
+
+    public Optional<PeriodoResultado> buscarPeriodoResultado(UUID periodoId) {
+        return jdbc.query("""
+                select id, rotulo, encerrado_em
+                  from periodo
+                 where id = ? and tipo = 'TRIMESTRE'
+                """, (rs, rowNum) -> new PeriodoResultado(
+                rs.getObject("id", UUID.class),
+                rs.getString("rotulo"),
+                rs.getTimestamp("encerrado_em") == null
+                        ? null : rs.getTimestamp("encerrado_em").toInstant()),
+                periodoId).stream().findFirst();
+    }
+
+    public Optional<PeriodoResultado> bloquearPeriodoResultado(UUID periodoId) {
+        return jdbc.query("""
+                select id, rotulo, encerrado_em
+                  from periodo
+                 where id = ? and tipo = 'TRIMESTRE'
+                 for update
+                """, (rs, rowNum) -> new PeriodoResultado(
+                rs.getObject("id", UUID.class),
+                rs.getString("rotulo"),
+                rs.getTimestamp("encerrado_em") == null
+                        ? null : rs.getTimestamp("encerrado_em").toInstant()),
+                periodoId).stream().findFirst();
+    }
+
+    public List<ResultadoBase> listarResultadoAtual(UUID periodoId) {
+        return jdbc.query("""
+                with metricas as (
+                    select aluno_id, pontos
+                      from vw_pontos_trimestre
+                     where trimestre_id = ?
+                ),
+                frequencias as (
+                    select aluno_id, presencas, percentual
+                      from vw_frequencia_trimestre
+                     where trimestre_id = ?
+                ),
+                base as (
+                    select u.id as aluno_id,
+                           u.nome_usuario,
+                           coalesce(m.pontos, 0)::bigint as pontos,
+                           coalesce(f.presencas, 0)::integer as presencas,
+                           f.percentual
+                      from usuario u
+                      left join metricas m on m.aluno_id = u.id
+                      left join frequencias f on f.aluno_id = u.id
+                     where u.perfil = 'ALUNO' and u.ativo = true
+                )
+                select aluno_id, nome_usuario, pontos, presencas, percentual,
+                       rank() over (order by pontos desc, presencas desc)::integer as posicao
+                  from base
+                 order by pontos desc, presencas desc, lower(nome_usuario), aluno_id
+                """, (rs, rowNum) -> new ResultadoBase(
+                rs.getObject("aluno_id", UUID.class),
+                rs.getString("nome_usuario"),
+                rs.getInt("posicao"),
+                rs.getLong("pontos"),
+                rs.getInt("presencas"),
+                rs.getBigDecimal("percentual")), periodoId, periodoId);
+    }
+
+    public Set<UUID> listarAlunosComFaltaNasUltimasTres(UUID periodoId, LocalDate hoje) {
+        return Set.copyOf(jdbc.query("""
+                with ultimas_aulas as (
+                    select a.id
+                      from aula a
+                     where a.tipo = 'EBD'
+                       and a.status = 'ATIVA'
+                       and a.data <= ?
+                       and a.data between (
+                           select p.data_inicio from periodo p where p.id = ?
+                       ) and (
+                           select p.data_fim from periodo p where p.id = ?
+                       )
+                       and exists (
+                           select 1 from frequencia f where f.aula_id = a.id
+                       )
+                     order by a.data desc, a.id
+                     limit 3
+                )
+                select distinct f.aluno_id
+                  from frequencia f
+                  join ultimas_aulas ua on ua.id = f.aula_id
+                 where f.situacao = 'F'
+                """, (rs, rowNum) -> rs.getObject("aluno_id", UUID.class),
+                hoje, periodoId, periodoId));
+    }
+
+    public List<ResultadoTrimestralResponse> listarResultadoArquivado(UUID periodoId) {
+        return jdbc.query("""
+                select r.aluno_id, u.nome_usuario, r.posicao, r.pontos, r.presencas,
+                       r.percentual_frequencia, r.elegivel, r.motivo_inelegibilidade, r.premiado
+                  from resultado_trimestral r
+                  join usuario u on u.id = r.aluno_id
+                 where r.trimestre_id = ?
+                 order by r.posicao, lower(u.nome_usuario), r.aluno_id
+                """, (rs, rowNum) -> new ResultadoTrimestralResponse(
+                rs.getObject("aluno_id", UUID.class),
+                rs.getString("nome_usuario"),
+                rs.getInt("posicao"),
+                rs.getLong("pontos"),
+                rs.getInt("presencas"),
+                rs.getBigDecimal("percentual_frequencia"),
+                rs.getBoolean("elegivel"),
+                rs.getString("motivo_inelegibilidade"),
+                rs.getBoolean("premiado")), periodoId);
+    }
+
+    public void arquivarResultado(UUID periodoId, List<ResultadoTrimestralResponse> resultados) {
+        jdbc.update("delete from resultado_trimestral where trimestre_id = ?", periodoId);
+        jdbc.batchUpdate("""
+                insert into resultado_trimestral
+                    (id, trimestre_id, aluno_id, pontos, presencas, percentual_frequencia,
+                     posicao, elegivel, motivo_inelegibilidade, premiado)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, resultados, resultados.size(), (statement, resultado) -> {
+            statement.setObject(1, UUID.randomUUID());
+            statement.setObject(2, periodoId);
+            statement.setObject(3, resultado.alunoId());
+            statement.setLong(4, resultado.pontos());
+            statement.setInt(5, resultado.presencas());
+            statement.setBigDecimal(6, resultado.percentualFrequencia());
+            statement.setInt(7, resultado.posicao());
+            statement.setBoolean(8, resultado.elegivel());
+            statement.setString(9, resultado.motivoInelegivel());
+            statement.setBoolean(10, resultado.premiado());
+        });
+        jdbc.update("""
+                update periodo
+                   set encerrado_em = current_timestamp
+                 where id = ? and tipo = 'TRIMESTRE' and encerrado_em is null
+                """, periodoId);
+    }
+
+    public void reabrirPeriodo(UUID periodoId) {
+        jdbc.update("delete from resultado_trimestral where trimestre_id = ?", periodoId);
+        jdbc.update("""
+                update periodo set encerrado_em = null
+                 where id = ? and tipo = 'TRIMESTRE'
+                """, periodoId);
     }
 
     public boolean alunoExiste(UUID alunoId) {
@@ -202,6 +348,18 @@ public class RankingRepository {
     }
 
     public record Periodo(UUID id, String rotulo, LocalDate dataInicio, LocalDate dataFim) {
+    }
+
+    public record PeriodoResultado(UUID id, String rotulo, java.time.Instant encerradoEm) {
+    }
+
+    public record ResultadoBase(
+            UUID alunoId,
+            String nomeUsuario,
+            int posicao,
+            long pontos,
+            int presencas,
+            java.math.BigDecimal percentualFrequencia) {
     }
 
     public record LinhaRanking(

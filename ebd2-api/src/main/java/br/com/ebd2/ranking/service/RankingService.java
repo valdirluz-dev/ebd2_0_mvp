@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -12,6 +13,7 @@ import br.com.ebd2.ranking.EscopoRanking;
 import br.com.ebd2.ranking.TipoRanking;
 import br.com.ebd2.ranking.dto.DesempenhoResponse;
 import br.com.ebd2.ranking.dto.RankingResponse;
+import br.com.ebd2.ranking.dto.ResultadoTrimestralResponse;
 import br.com.ebd2.ranking.repository.RankingRepository;
 import br.com.ebd2.ranking.repository.RankingRepository.AulaFrequencia;
 import br.com.ebd2.ranking.repository.RankingRepository.FrequenciaTrimestre;
@@ -91,6 +93,70 @@ public class RankingService {
                         faltaNasUltimasTres,
                         elegivel,
                         motivo));
+    }
+
+    @Transactional(readOnly = true)
+    public List<ResultadoTrimestralResponse> resultado(UUID periodoId) {
+        RankingRepository.PeriodoResultado periodo = repository.buscarPeriodoResultado(periodoId)
+                .orElseThrow(() -> erro(HttpStatus.NOT_FOUND, "NAO_ENCONTRADO", "Período não encontrado"));
+        if (periodo.encerradoEm() != null) {
+            return repository.listarResultadoArquivado(periodoId);
+        }
+        return calcularResultado(periodoId);
+    }
+
+    @Transactional
+    public void encerrarPeriodo(UUID periodoId) {
+        RankingRepository.PeriodoResultado periodo = repository.bloquearPeriodoResultado(periodoId)
+                .orElseThrow(() -> erro(HttpStatus.NOT_FOUND, "NAO_ENCONTRADO", "Período não encontrado"));
+        if (periodo.encerradoEm() != null) {
+            return;
+        }
+        repository.arquivarResultado(periodoId, calcularResultado(periodoId));
+    }
+
+    @Transactional
+    public void reabrirPeriodo(UUID periodoId) {
+        RankingRepository.PeriodoResultado periodo = repository.bloquearPeriodoResultado(periodoId)
+                .orElseThrow(() -> erro(HttpStatus.NOT_FOUND, "NAO_ENCONTRADO", "Período não encontrado"));
+        if (periodo.encerradoEm() == null) {
+            throw erro(HttpStatus.CONFLICT, "PERIODO_NAO_ENCERRADO", "O período não está encerrado");
+        }
+        repository.reabrirPeriodo(periodoId);
+    }
+
+    private List<ResultadoTrimestralResponse> calcularResultado(UUID periodoId) {
+        LocalDate hoje = LocalDate.now(FUSO_RECIFE);
+        var faltasNasUltimasTres = repository.listarAlunosComFaltaNasUltimasTres(periodoId, hoje);
+        int premiados = 0;
+        var resultado = new ArrayList<ResultadoTrimestralResponse>();
+        for (var linha : repository.listarResultadoAtual(periodoId)) {
+            BigDecimal percentual = linha.percentualFrequencia();
+            boolean faltaNasUltimasTres = faltasNasUltimasTres.contains(linha.alunoId());
+            boolean semFrequencia = percentual == null;
+            boolean elegivel = !semFrequencia
+                    && percentual.compareTo(BigDecimal.valueOf(FREQUENCIA_MINIMA_PREMIO_PCT)) >= 0
+                    && !faltaNasUltimasTres;
+            String motivo = semFrequencia ? "SEM_FREQUENCIA"
+                    : percentual.compareTo(BigDecimal.valueOf(FREQUENCIA_MINIMA_PREMIO_PCT)) < 0
+                            ? "FREQUENCIA_BAIXA"
+                    : faltaNasUltimasTres ? "FALTA_NAS_3_ULTIMAS" : null;
+            boolean premiado = elegivel && premiados < 3;
+            if (premiado) {
+                premiados++;
+            }
+            resultado.add(new ResultadoTrimestralResponse(
+                    linha.alunoId(),
+                    linha.nomeUsuario(),
+                    linha.posicao(),
+                    linha.pontos(),
+                    linha.presencas(),
+                    percentual,
+                    elegivel,
+                    motivo,
+                    premiado));
+        }
+        return List.copyOf(resultado);
     }
 
     private RankingResponse ranking(TipoRanking tipo, String escopo, EscopoRanking escopoPadrao) {

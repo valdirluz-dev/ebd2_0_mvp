@@ -3,15 +3,20 @@ package br.com.ebd2.ranking.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
+import br.com.ebd2.comum.web.ErroApiException;
 import br.com.ebd2.ranking.EscopoRanking;
 import br.com.ebd2.ranking.TipoRanking;
 import br.com.ebd2.ranking.repository.RankingRepository;
@@ -87,6 +92,60 @@ class RankingServiceTest {
         assertTrue(resposta.elegibilidade().elegivel());
         assertFalse(resposta.elegibilidade().faltouSemJustificativaNasUltimas3());
         assertNull(resposta.elegibilidade().motivoInelegivel());
+    }
+
+    @Test
+    void resultadoPremiaOsTresPrimeirosElegiveisDoRanking() {
+        when(repository.buscarPeriodoResultado(trimestreId))
+                .thenReturn(Optional.of(new RankingRepository.PeriodoResultado(trimestreId, "Trimestre", null)));
+        when(repository.listarAlunosComFaltaNasUltimasTres(trimestreId, hoje())).thenReturn(Set.of());
+        when(repository.listarResultadoAtual(trimestreId)).thenReturn(List.of(
+                resultado(alunoId, 1, 100, new BigDecimal("79.99")),
+                resultado(UUID.randomUUID(), 2, 90, null),
+                resultado(UUID.randomUUID(), 3, 80, new BigDecimal("80.00")),
+                resultado(UUID.randomUUID(), 4, 70, new BigDecimal("95.00")),
+                resultado(UUID.randomUUID(), 5, 60, new BigDecimal("100.00")),
+                resultado(UUID.randomUUID(), 6, 50, new BigDecimal("90.00"))));
+
+        var resposta = service.resultado(trimestreId);
+
+        assertEquals(List.of(false, false, true, true, true, false),
+                resposta.stream().map(item -> item.premiado()).toList());
+        assertEquals("FREQUENCIA_BAIXA", resposta.getFirst().motivoInelegivel());
+        assertEquals("SEM_FREQUENCIA", resposta.get(1).motivoInelegivel());
+    }
+
+    @Test
+    void reabrirPeriodoAbertoRetornaConflitoSemAlterarArquivo() {
+        when(repository.bloquearPeriodoResultado(trimestreId))
+                .thenReturn(Optional.of(new RankingRepository.PeriodoResultado(trimestreId, "Trimestre", null)));
+
+        ErroApiException erro = assertThrows(
+                ErroApiException.class, () -> service.reabrirPeriodo(trimestreId));
+
+        assertEquals("PERIODO_NAO_ENCERRADO", erro.codigo());
+        verify(repository, never()).reabrirPeriodo(trimestreId);
+    }
+
+    @Test
+    void encerrarPeriodoArquivaResultadoCalculado() {
+        when(repository.bloquearPeriodoResultado(trimestreId))
+                .thenReturn(Optional.of(new RankingRepository.PeriodoResultado(trimestreId, "Trimestre", null)));
+        when(repository.listarAlunosComFaltaNasUltimasTres(trimestreId, hoje())).thenReturn(Set.of());
+        when(repository.listarResultadoAtual(trimestreId)).thenReturn(List.of(
+                resultado(alunoId, 1, 10, new BigDecimal("100.00"))));
+
+        service.encerrarPeriodo(trimestreId);
+
+        verify(repository).arquivarResultado(
+                org.mockito.ArgumentMatchers.eq(trimestreId),
+                org.mockito.ArgumentMatchers.argThat(items -> items.size() == 1
+                        && items.getFirst().premiado()));
+    }
+
+    private RankingRepository.ResultadoBase resultado(
+            UUID id, int posicao, long pontos, BigDecimal frequencia) {
+        return new RankingRepository.ResultadoBase(id, "aluno", posicao, pontos, posicao, frequencia);
     }
 
     private void prepararPeriodo() {
