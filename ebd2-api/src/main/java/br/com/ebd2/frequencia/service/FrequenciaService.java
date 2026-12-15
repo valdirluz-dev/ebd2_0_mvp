@@ -86,6 +86,14 @@ public class FrequenciaService {
                     repository.inserirLancamento(item.alunoId(), "CRITERIO", presenca.dracmas(),
                             null, presenca.id(), aulaId, aula.trimestreId());
                 }
+                if (situacaoAnterior != null) {
+                    for (var criterio : repository.listarCriteriosRevertidos(aulaId, item.alunoId())) {
+                        if (!criterio.criterioId().equals(presenca.id())) {
+                            repository.inserirLancamento(item.alunoId(), "AJUSTE", Math.toIntExact(criterio.liquido()),
+                                    "Critério restabelecido", criterio.criterioId(), aulaId, aula.trimestreId());
+                        }
+                    }
+                }
             }
         }
     }

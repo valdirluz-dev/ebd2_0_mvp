@@ -114,12 +114,12 @@ public class VisitaRepository {
         return id;
     }
 
-    public UUID criarVisita(UUID visitanteId, UUID aulaId, UUID alunoId) {
+    public UUID criarVisita(UUID visitanteId, UUID trimestreId, UUID aulaId) {
         UUID id = UUID.randomUUID();
         jdbc.update("""
-                insert into visita (id, visitante_id, aula_id, aluno_id)
+                insert into visita (id, visitante_id, trimestre_id, aula_id)
                 values (?, ?, ?, ?)
-                """, id, visitanteId, aulaId, alunoId);
+                """, id, visitanteId, trimestreId, aulaId);
         return id;
     }
 

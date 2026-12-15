@@ -110,7 +110,7 @@ class VisitaServiceTest {
         when(repository.bloquearVisitanteTrimestre(visitanteId, trimestreId)).thenReturn(Optional.empty());
         when(repository.criarVisitanteTrimestre(visitanteId, trimestreId, alunoId, true))
                 .thenReturn(decisaoId);
-        when(repository.criarVisita(visitanteId, aulaId, alunoId)).thenReturn(visitaId);
+        when(repository.criarVisita(visitanteId, trimestreId, aulaId)).thenReturn(visitaId);
         when(repository.buscarTrimestre(trimestreId)).thenReturn(Optional.of(trimestre));
         when(repository.contarVisitas(visitanteId, trimestre)).thenReturn(3);
 
@@ -144,7 +144,7 @@ class VisitaServiceTest {
         when(repository.existeVisita(visitanteId, aulaId)).thenReturn(false);
         when(repository.bloquearVisitanteTrimestre(visitanteId, trimestreId))
                 .thenReturn(Optional.of(new VisitanteTrimestre(decisaoId, "PENDENTE")));
-        when(repository.criarVisita(visitanteId, aulaId, alunoId)).thenReturn(visitaId);
+        when(repository.criarVisita(visitanteId, trimestreId, aulaId)).thenReturn(visitaId);
         when(repository.buscarTrimestre(trimestreId)).thenReturn(Optional.of(trimestre));
         when(repository.contarVisitas(visitanteId, trimestre)).thenReturn(4);
 

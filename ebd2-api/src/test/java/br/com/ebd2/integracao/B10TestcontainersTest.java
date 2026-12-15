@@ -1,0 +1,691 @@
+package br.com.ebd2.integracao;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.IntFunction;
+
+import br.com.ebd2.Ebd2ApiApplication;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+@SpringBootTest(classes = Ebd2ApiApplication.class)
+@AutoConfigureMockMvc
+@Testcontainers
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+class B10TestcontainersTest {
+
+    private static final String PROFESSOR = "professor-b10";
+    private static final String PROFESSOR_TEMP_PASSWORD = "SenhaTempB10!2026";
+    private static final String STUDENT_TEMP_PASSWORD = "AlunoTempB10!2026";
+    private static final String NEW_PASSWORD = "SenhaNovaB10!2026";
+    private static final ZoneId RECIFE = ZoneId.of("America/Recife");
+
+    @Container
+    private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
+
+    @DynamicPropertySource
+    static void databaseProperties(DynamicPropertyRegistry registry) {
+        POSTGRES.start();
+        registry.add("DATABASE_URL", POSTGRES::getJdbcUrl);
+        registry.add("DATABASE_USER", POSTGRES::getUsername);
+        registry.add("DATABASE_PASSWORD", POSTGRES::getPassword);
+        registry.add("JWT_SECRET", () -> "b10-test-only-secret-with-at-least-32-characters");
+        registry.add("PROFESSOR_USERNAME", () -> PROFESSOR);
+        registry.add("PROFESSOR_NOME", () -> "Professor de teste B10");
+        registry.add("PROFESSOR_SENHA_TEMPORARIA", () -> PROFESSOR_TEMP_PASSWORD);
+    }
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private JsonMapper json;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    private String professorPassword = PROFESSOR_TEMP_PASSWORD;
+    private String professorToken;
+    private UUID trimestreId;
+
+    @BeforeEach
+    void prepararProfessorETrimestre() throws Exception {
+        professorToken = autenticarProfessor();
+        trimestreId = trimestreAtual();
+    }
+
+    @Test
+    void saldoNaoFicaNegativoQuandoRemocaoExcedeSaldo() throws Exception {
+        UUID aluno = criarAluno();
+        lancarSaldoInicial(aluno, 3);
+
+        JsonNode erro = resposta(api("POST", "/api/v1/alunos/" + aluno + "/remocoes",
+                Map.of("valor", 4, "motivo", "Teste B10"), professorToken)
+                .andExpect(status().isConflict()));
+
+        assertEquals("SALDO_INSUFICIENTE", erro.get("codigo").asString());
+        assertEquals(3, saldo(aluno));
+        assertEquals(0, jdbc.queryForObject("""
+                select count(*) from lancamento_dracma
+                 where aluno_id = ? and origem = 'AJUSTE'
+                """, Integer.class, aluno));
+    }
+
+    @Test
+    void alternarPresencaReverteERestabeleceDracmasECriterios() throws Exception {
+        UUID aluno = criarAluno();
+        UUID aula = criarAula();
+        assertEquals(0, jdbc.queryForObject(
+                "select count(*) from frequencia where aula_id = ? and aluno_id = ?",
+                Integer.class, aula, aluno));
+        registrarPresenca(aula, aluno, "P");
+        String criterio = criterioRegular();
+        lancarCriterio(aula, aluno, criterio);
+
+        long creditosOriginais = totalCriterios(aula, aluno);
+        registrarPresenca(aula, aluno, "F");
+        assertEquals(0, totalCriterios(aula, aluno));
+        assertEquals(0, pontos(aula, aluno));
+
+        registrarPresenca(aula, aluno, "P");
+        assertEquals(creditosOriginais, totalCriterios(aula, aluno));
+        assertEquals(creditosOriginais, pontos(aula, aluno));
+    }
+
+    @Test
+    void criterioDuplicadoEPontualidadeDuplaRetornam409() throws Exception {
+        UUID aluno = criarAluno();
+        UUID aula = criarAula();
+        registrarPresenca(aula, aluno, "P");
+        String criterio = criterioRegular();
+        lancarCriterio(aula, aluno, criterio);
+
+        assertCodigo(api("POST", "/api/v1/aulas/" + aula + "/criterios",
+                criterios(aluno, criterio), professorToken)
+                .andExpect(status().isConflict()), "CRITERIO_DUPLICADO");
+
+        lancarCriterio(aula, aluno, "PONTUALIDADE_CULTO");
+        assertCodigo(api("POST", "/api/v1/aulas/" + aula + "/criterios",
+                criterios(aluno, "PONTUALIDADE_AULA"), professorToken)
+                .andExpect(status().isConflict()), "CRITERIO_DUPLICADO");
+    }
+
+    @Test
+    void visitanteRecebeCreditoUmaVezEAbreDecisaoNaTerceiraVisita() throws Exception {
+        UUID aluno = criarAluno();
+        UUID primeiraAula = criarAula();
+        String nomeDeTeste = "Visitante B10 " + UUID.randomUUID();
+        JsonNode primeira = respostaComStatus(api("POST", "/api/v1/visitas",
+                Map.of("aulaId", primeiraAula.toString(), "alunoId", aluno.toString(),
+                        "novoVisitante", Map.of("nome", nomeDeTeste, "convertido", false)),
+                professorToken), 201);
+        UUID visitante = jdbc.queryForObject(
+                "select visitante_id from visita where aula_id = ?", UUID.class, primeiraAula);
+        assertTrue(primeira.get("creditouDracmas").asBoolean());
+
+        JsonNode segunda = registrarVisita(visitante, aluno, criarAula());
+        JsonNode terceira = registrarVisita(visitante, aluno, criarAula());
+
+        assertFalse(segunda.get("creditouDracmas").asBoolean());
+        assertFalse(terceira.get("creditouDracmas").asBoolean());
+        assertFalse(terceira.get("decisaoPendenteId").isNull());
+        assertEquals("PENDENTE", jdbc.queryForObject(
+                "select decisao from visitante_trimestre where visitante_id = ? and trimestre_id = ?",
+                String.class, visitante, trimestreId));
+        assertEquals(1, jdbc.queryForObject("""
+                select count(*) from lancamento_dracma
+                 where visitante_trimestre_id = ? and origem = 'VISITANTE'
+                """, Integer.class, jdbc.queryForObject(
+                "select id from visitante_trimestre where visitante_id = ? and trimestre_id = ?",
+                UUID.class, visitante, trimestreId)));
+    }
+
+    @Test
+    void extrasTopTresTemTetoDeVinteMasDesafioNao() throws Exception {
+        UUID aluno = criarAluno();
+        lancarSaldoInicial(aluno, 1_000_000_000);
+        assertTrue(resposta(api("GET", "/api/v1/alunos/" + aluno + "/dracmas/extras-restantes",
+                null, professorToken).andExpect(status().isOk()))
+                .get("noTop3").asBoolean());
+
+        api("POST", "/api/v1/alunos/" + aluno + "/dracmas",
+                Map.of("tipo", "EXTRA", "valor", 20, "motivo", "Teste B10"), professorToken)
+                .andExpect(status().isCreated());
+        assertCodigo(api("POST", "/api/v1/alunos/" + aluno + "/dracmas",
+                Map.of("tipo", "EXTRA", "valor", 1, "motivo", "Teste B10"), professorToken)
+                .andExpect(status().isConflict()), "LIMITE_EXTRAS_EXCEDIDO");
+        api("POST", "/api/v1/alunos/" + aluno + "/dracmas",
+                Map.of("tipo", "DESAFIO", "valor", 100, "motivo", "Teste B10"), professorToken)
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    void rankingDesempataPorPresencasEIdentificaInativo() throws Exception {
+        UUID maisPresencas = criarAluno();
+        UUID menosPresencas = criarAluno();
+        UUID inativo = criarAluno();
+        lancarSaldoInicial(maisPresencas, 100);
+        lancarSaldoInicial(menosPresencas, 100);
+        lancarSaldoInicial(inativo, 100);
+
+        List<UUID> aulas = aulasComFrequenciaMinima(5);
+        setFrequencias(aulas, maisPresencas, i -> "P");
+        setFrequencias(aulas, menosPresencas, i -> i == 0 ? "F" : "P");
+        setFrequencias(aulas, inativo, i -> i == 0 ? "P" : "F");
+
+        int diferenca = saldo(maisPresencas) - saldo(menosPresencas);
+        if (diferenca > 0) {
+            api("POST", "/api/v1/alunos/" + menosPresencas + "/dracmas",
+                    Map.of("tipo", "EXTRA", "valor", diferenca, "motivo", "Desempate B10"),
+                    professorToken).andExpect(status().isCreated());
+        } else if (diferenca < 0) {
+            api("POST", "/api/v1/alunos/" + maisPresencas + "/dracmas",
+                    Map.of("tipo", "EXTRA", "valor", -diferenca, "motivo", "Desempate B10"),
+                    professorToken).andExpect(status().isCreated());
+        }
+
+        JsonNode itens = respostaComStatus(api("GET", "/api/v1/rankings/dracmas?escopo=TRIMESTRE_ATUAL",
+                null, null), 200).get("itens");
+        JsonNode itemMaisPresencas = item(itens, maisPresencas);
+        JsonNode itemMenosPresencas = item(itens, menosPresencas);
+        JsonNode itemInativo = item(itens, inativo);
+        assertTrue(itemMaisPresencas.get("posicao").asInt() < itemMenosPresencas.get("posicao").asInt());
+        assertTrue(itemInativo.get("inativo").asBoolean());
+        assertTrue(itemInativo.get("posicao").isNull());
+        assertFalse(itemInativo.has("nome"));
+        assertFalse(itemInativo.has("dataNascimento"));
+
+        JsonNode perfil = resposta(api("GET", "/api/v1/perfis/" + inativo,
+                null, professorToken).andExpect(status().isOk()));
+        assertFalse(perfil.has("nome"));
+        assertFalse(perfil.has("dataNascimento"));
+    }
+
+    @Test
+    void elegibilidadeDaPremiacaoDesclassificaFrequenciaBaixaEFaltaRecente() throws Exception {
+        UUID frequenciaBaixa = criarAluno();
+        UUID faltaRecente = criarAluno();
+        UUID elegivel = criarAluno();
+        List<UUID> aulas = aulasComFrequenciaMinima(5);
+        setFrequencias(aulas, frequenciaBaixa,
+                i -> i < Math.floor(aulas.size() * 0.75) ? "P" : "F");
+        setFrequencias(aulas, faltaRecente, i -> i == 0 ? "F" : "P");
+        setFrequencias(aulas, elegivel, i -> "P");
+        lancarCriteriosEmTodasAulas(aulas, elegivel);
+
+        JsonNode resultados = respostaComStatus(api("GET", "/api/v1/periodos/" + trimestreId + "/resultado",
+                null, professorToken), 200);
+
+        JsonNode resultadoBaixa = item(resultados, frequenciaBaixa);
+        JsonNode resultadoFalta = item(resultados, faltaRecente);
+        JsonNode resultadoElegivel = item(resultados, elegivel);
+        assertEquals("FREQUENCIA_BAIXA", resultadoBaixa.get("motivoInelegivel").asString());
+        assertEquals("FALTA_NAS_3_ULTIMAS", resultadoFalta.get("motivoInelegivel").asString());
+        assertFalse(resultadoBaixa.get("premiado").asBoolean());
+        assertFalse(resultadoFalta.get("premiado").asBoolean());
+        assertTrue(resultadoElegivel.get("premiado").asBoolean());
+    }
+
+    @Test
+    void cadaRotaRestritaExigeProfessor() throws Exception {
+        UUID aluno = criarAluno();
+        String alunoToken = autenticarAluno(aluno, STUDENT_TEMP_PASSWORD);
+        LocalDate hoje = LocalDate.now(RECIFE);
+        LocalDate inicioTrimestre = hoje.withMonth(((hoje.getMonthValue() - 1) / 3) * 3 + 1)
+                .withDayOfMonth(1);
+        LocalDate fimTrimestre = inicioTrimestre.plusMonths(3).minusDays(1);
+        String id = UUID.randomUUID().toString();
+        Map<String, Object> alunoRequest = Map.of(
+                "nomeUsuario", "rota" + UUID.randomUUID().toString().replace("-", "").substring(0, 12),
+                "nome", "Aluno teste B10",
+                "dataNascimento", hoje.minusYears(15).toString(),
+                "senhaTemporaria", STUDENT_TEMP_PASSWORD);
+        Map<String, Object> eventoRequest = Map.of(
+                "titulo", "Evento de teste", "data", hoje.toString(),
+                "descricao", "Evento de integração", "cor", "#123456", "categoria", "OUTRO");
+        Map<String, Object> frequenciaRequest = Map.of(
+                "itens", List.of(Map.of("alunoId", id, "situacao", "P")));
+        Map<String, Object> criterioRequest = Map.of(
+                "lancamentos", List.of(Map.of("alunoId", id, "criterio", "PRESENCA")));
+        Map<String, Object> periodRequest = Map.of(
+                "rotulo", "Sobreposicao B10 " + id.substring(0, 8),
+                "dataInicio", inicioTrimestre.toString(), "dataFim", fimTrimestre.toString());
+        Map<String, Object> visitanteRequest = Map.of(
+                "aulaId", id, "alunoId", id, "visitanteId", id);
+        Map<String, Object> alunoDataRequest = Map.of(
+                "nome", "Aluno teste B10", "dataNascimento", hoje.minusYears(15).toString(),
+                "bio", "Teste de autorização");
+        Map<String, Object> criacaoProduto = Map.of(
+                "nome", "Produto de teste B10", "tipo", "FISICO",
+                "descricao", "Teste de autorização", "precoDracmas", 0);
+        Map<String, Object> atualizacaoProduto = Map.of(
+                "nome", "Produto de teste B10", "ativo", true, "precoDracmas", 0);
+        List<RequestSpec> rotas = List.of(
+                new RequestSpec("GET", "/api/v1/auditoria", null),
+                new RequestSpec("POST", "/api/v1/aulas",
+                        Map.of("tipo", "DOUTRINA", "data", hoje.toString())),
+                new RequestSpec("POST", "/api/v1/aulas/gerar",
+                        Map.of("inicio", hoje.toString(), "fim", hoje.toString())),
+                new RequestSpec("GET", "/api/v1/aulas", null),
+                new RequestSpec("GET", "/api/v1/aulas/" + id, null),
+                new RequestSpec("POST", "/api/v1/aulas/" + id + "/cancelar", null),
+                new RequestSpec("POST", "/api/v1/aulas/" + id + "/realocar",
+                        Map.of("novaData", hoje.toString())),
+                new RequestSpec("PATCH", "/api/v1/aulas/" + id + "/ultima-do-trimestre",
+                        Map.of("valor", true)),
+                new RequestSpec("DELETE", "/api/v1/aulas/" + id, null),
+                new RequestSpec("POST", "/api/v1/eventos", eventoRequest),
+                new RequestSpec("PUT", "/api/v1/eventos/" + id, eventoRequest),
+                new RequestSpec("DELETE", "/api/v1/eventos/" + id, null),
+                new RequestSpec("POST", "/api/v1/periodos", periodRequest),
+                new RequestSpec("PUT", "/api/v1/periodos/" + id,
+                        Map.of("dataInicio", inicioTrimestre.toString(), "dataFim", fimTrimestre.toString())),
+                new RequestSpec("GET", "/api/v1/alunos", null),
+                new RequestSpec("POST", "/api/v1/alunos", alunoRequest),
+                new RequestSpec("PUT", "/api/v1/alunos/" + id, alunoDataRequest),
+                new RequestSpec("DELETE", "/api/v1/alunos/" + id + "/foto", null),
+                new RequestSpec("PATCH", "/api/v1/alunos/" + id + "/ativo", Map.of("ativo", true)),
+                new RequestSpec("POST", "/api/v1/alunos/" + id + "/senha-temporaria",
+                        Map.of("senhaTemporaria", STUDENT_TEMP_PASSWORD)),
+                new RequestSpec("DELETE", "/api/v1/alunos/" + id + "/sessoes", null),
+                new RequestSpec("GET", "/api/v1/visitantes", null),
+                new RequestSpec("POST", "/api/v1/visitas", visitanteRequest),
+                new RequestSpec("PATCH", "/api/v1/visitantes/" + id, Map.of("convertido", true)),
+                new RequestSpec("GET", "/api/v1/visitantes/decisoes", null),
+                new RequestSpec("POST", "/api/v1/visitantes/decisoes/" + id + "/aprovar", alunoRequest),
+                new RequestSpec("POST", "/api/v1/visitantes/decisoes/" + id + "/manter", null),
+                new RequestSpec("POST", "/api/v1/alunos/" + id + "/dracmas",
+                        Map.of("tipo", "EXTRA", "valor", 1, "motivo", "Teste de autorização")),
+                new RequestSpec("GET", "/api/v1/alunos/" + id + "/dracmas/extras-restantes", null),
+                new RequestSpec("POST", "/api/v1/alunos/" + id + "/saldo-inicial", Map.of("valor", 1)),
+                new RequestSpec("POST", "/api/v1/alunos/" + id + "/ajustes",
+                        Map.of("valor", 1, "motivo", "Teste de autorização")),
+                new RequestSpec("POST", "/api/v1/alunos/" + id + "/remocoes",
+                        Map.of("valor", 1, "motivo", "Teste de autorização")),
+                new RequestSpec("GET", "/api/v1/aulas/" + id + "/frequencias", null),
+                new RequestSpec("PUT", "/api/v1/aulas/" + id + "/frequencias", frequenciaRequest),
+                new RequestSpec("POST", "/api/v1/aulas/" + id + "/criterios", criterioRequest),
+                new RequestSpec("GET", "/api/v1/aulas/" + id + "/criterios/anterior", null),
+                new RequestSpec("GET", "/api/v1/justificativas", null),
+                new RequestSpec("POST", "/api/v1/justificativas/" + id + "/aceitar", null),
+                new RequestSpec("POST", "/api/v1/justificativas/" + id + "/rejeitar", null),
+                new RequestSpec("POST", "/api/v1/periodos/" + id + "/encerrar", null),
+                new RequestSpec("POST", "/api/v1/periodos/" + id + "/reabrir", null),
+                new RequestSpec("GET", "/api/v1/periodos/" + id + "/resultado", null),
+                new RequestSpec("GET", "/api/v1/produtos?incluirInativos=true", null),
+                new RequestSpec("POST", "/api/v1/produtos", criacaoProduto),
+                new RequestSpec("PUT", "/api/v1/produtos/" + id, atualizacaoProduto),
+                new RequestSpec("POST", "/api/v1/versiculos/lote",
+                        Map.of("versiculos", List.of(Map.of(
+                                "referencia", "Referência teste B10", "texto", "Texto de teste")))));
+        for (RequestSpec rota : rotas) {
+            assertStatus(rota, null, 401);
+            assertStatus(rota, alunoToken, 403);
+            MvcResult respostaProfessor = executarComRollback(rota);
+            int statusProfessor = respostaProfessor.getResponse().getStatus();
+            assertTrue(statusProfessor != 401 && statusProfessor != 403,
+                    rota.method() + " " + rota.path() + " negou o professor com " + statusProfessor);
+        }
+    }
+
+    @Test
+    void cincoFalhasBloqueiamTrintaMinutosESenhaTemporariaExigeTroca() throws Exception {
+        UUID bloqueado = criarAluno();
+        String usuarioBloqueado = nomeUsuario(bloqueado);
+        JsonNode inexistente = resposta(api("POST", "/api/v1/auth/login",
+                Map.of("nomeUsuario", usuarioBloqueado + "x", "senha", "incorreta"), null)
+                .andExpect(status().isUnauthorized()));
+
+        for (int tentativa = 1; tentativa <= 5; tentativa++) {
+            ResultActions respostaLogin = api("POST", "/api/v1/auth/login",
+                    Map.of("nomeUsuario", usuarioBloqueado, "senha", "incorreta"), null);
+            if (tentativa < 5) {
+                JsonNode erro = resposta(respostaLogin.andExpect(status().isUnauthorized()));
+                assertEquals(inexistente.get("message").asString(), erro.get("message").asString());
+            } else {
+                assertCodigo(respostaLogin.andExpect(status().isLocked()), "CONTA_BLOQUEADA");
+            }
+        }
+        assertTrue(jdbc.queryForObject("""
+                select bloqueado_ate between current_timestamp + interval '29 minutes'
+                                        and current_timestamp + interval '31 minutes'
+                  from usuario where id = ?
+                """, Boolean.class, bloqueado));
+
+        UUID troca = criarAluno();
+        String nomeTroca = nomeUsuario(troca);
+        ResultActions respostaLogin = api("POST", "/api/v1/auth/login",
+                Map.of("nomeUsuario", nomeTroca, "senha", STUDENT_TEMP_PASSWORD), null)
+                .andExpect(status().isOk());
+        JsonNode login = resposta(respostaLogin);
+        String token = login.get("accessToken").asString();
+        String loginJson = login.toString().toLowerCase(java.util.Locale.ROOT);
+        assertFalse(loginJson.contains("senhahash"));
+        assertFalse(loginJson.contains("senha_hash"));
+        assertFalse(loginJson.contains("refresh_token"));
+        assertTrue(login.get("usuario").get("deveTrocarSenha").asBoolean());
+        assertFalse(login.has("senhaHash"));
+        assertFalse(login.get("usuario").has("senhaHash"));
+        assertFalse(respostaLogin.andReturn().getResponse().containsHeader("Set-Cookie"));
+        assertCodigo(api("GET", "/api/v1/visitantes", null, token)
+                .andExpect(status().isForbidden()), "TROCA_SENHA_OBRIGATORIA");
+        api("POST", "/api/v1/auth/trocar-senha",
+                Map.of("senhaAtual", STUDENT_TEMP_PASSWORD, "novaSenha", NEW_PASSWORD), token)
+                .andExpect(status().isOk());
+        String auditoria = resposta(api("GET", "/api/v1/auditoria?entidade=usuario&size=100",
+                null, professorToken).andExpect(status().isOk()))
+                .toString().toLowerCase(java.util.Locale.ROOT);
+        assertFalse(auditoria.contains("senha_hash"));
+        assertFalse(auditoria.contains("refresh_token"));
+        assertFalse(auditoria.contains("token_hash"));
+        assertFalse(auditoria.contains(STUDENT_TEMP_PASSWORD.toLowerCase(java.util.Locale.ROOT)));
+        assertFalse(auditoria.contains(NEW_PASSWORD.toLowerCase(java.util.Locale.ROOT)));
+        assertFalse(auditoria.contains(token.toLowerCase(java.util.Locale.ROOT)));
+    }
+
+    private String autenticarProfessor() throws Exception {
+        JsonNode login = resposta(api("POST", "/api/v1/auth/login",
+                Map.of("nomeUsuario", PROFESSOR, "senha", professorPassword), null)
+                .andExpect(status().isOk()));
+        String token = login.get("accessToken").asString();
+        if (login.get("usuario").get("deveTrocarSenha").asBoolean()) {
+            JsonNode tokens = resposta(api("POST", "/api/v1/auth/trocar-senha",
+                    Map.of("senhaAtual", professorPassword, "novaSenha", NEW_PASSWORD), token)
+                    .andExpect(status().isOk()));
+            professorPassword = NEW_PASSWORD;
+            return tokens.get("accessToken").asString();
+        }
+        return token;
+    }
+
+    private String autenticarAluno(UUID aluno, String senha) throws Exception {
+        String username = nomeUsuario(aluno);
+        JsonNode login = resposta(api("POST", "/api/v1/auth/login",
+                Map.of("nomeUsuario", username, "senha", senha), null).andExpect(status().isOk()));
+        JsonNode tokens = resposta(api("POST", "/api/v1/auth/trocar-senha",
+                Map.of("senhaAtual", senha, "novaSenha", NEW_PASSWORD),
+                login.get("accessToken").asString()).andExpect(status().isOk()));
+        return tokens.get("accessToken").asString();
+    }
+
+    private UUID criarAluno() throws Exception {
+        String username = "b10" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        JsonNode aluno = resposta(api("POST", "/api/v1/alunos",
+                Map.of("nomeUsuario", username, "nome", "Aluno teste B10",
+                        "dataNascimento", LocalDate.now(RECIFE).minusYears(15).toString(),
+                        "senhaTemporaria", STUDENT_TEMP_PASSWORD),
+                professorToken).andExpect(status().isCreated()));
+        return UUID.fromString(aluno.get("id").asString());
+    }
+
+    private UUID trimestreAtual() throws Exception {
+        LocalDate hoje = LocalDate.now(RECIFE);
+        UUID existente = jdbc.query("""
+                select id from periodo
+                 where tipo = 'TRIMESTRE' and ? between data_inicio and data_fim
+                 order by data_inicio desc limit 1
+                """, rs -> rs.next() ? rs.getObject("id", UUID.class) : null, hoje);
+        if (existente != null) {
+            return existente;
+        }
+        int mesInicio = ((hoje.getMonthValue() - 1) / 3) * 3 + 1;
+        LocalDate inicio = LocalDate.of(hoje.getYear(), mesInicio, 1);
+        LocalDate fim = inicio.plusMonths(3).minusDays(1);
+        JsonNode periodo = resposta(api("POST", "/api/v1/periodos",
+                Map.of("rotulo", "Trimestre teste B10 " + inicio,
+                        "dataInicio", inicio.toString(), "dataFim", fim.toString()),
+                professorToken).andExpect(status().isCreated()));
+        return UUID.fromString(periodo.get("id").asString());
+    }
+
+    private UUID criarAula() throws Exception {
+        LocalDate hoje = LocalDate.now(RECIFE);
+        for (int diasAtras = 1; diasAtras <= 90; diasAtras++) {
+            LocalDate data = hoje.minusDays(diasAtras);
+            Boolean existe = jdbc.queryForObject(
+                    "select exists(select 1 from aula where tipo = 'EBD' and data = ?)",
+                    Boolean.class, data);
+            if (Boolean.FALSE.equals(existe)
+                    && Boolean.TRUE.equals(jdbc.queryForObject(
+                            "select exists(select 1 from periodo where id = ? and ? between data_inicio and data_fim)",
+                            Boolean.class, trimestreId, data))) {
+                JsonNode aula = resposta(api("POST", "/api/v1/aulas",
+                        Map.of("tipo", "EBD", "data", data.toString()), professorToken)
+                        .andExpect(status().isCreated()));
+                return UUID.fromString(aula.get("id").asString());
+            }
+        }
+        throw new IllegalStateException("Não há datas livres para criar aula no trimestre de teste");
+    }
+
+    private List<UUID> aulasComFrequenciaMinima(int minimo) throws Exception {
+        LocalDate hoje = LocalDate.now(RECIFE);
+        List<UUID> aulas = jdbc.query("""
+                select a.id from aula a
+                 where a.tipo = 'EBD' and a.status = 'ATIVA'
+                   and a.data <= ?
+                   and a.data between (
+                       select data_inicio from periodo where id = ?
+                   ) and (
+                       select data_fim from periodo where id = ?
+                   )
+                 order by a.data desc, a.id
+                """, (rs, rowNum) -> rs.getObject("id", UUID.class),
+                LocalDate.now(RECIFE), trimestreId, trimestreId);
+        while (aulas.size() < minimo) {
+            criarAula();
+            aulas = jdbc.query("""
+                    select a.id from aula a
+                     where a.tipo = 'EBD' and a.status = 'ATIVA'
+                       and a.data <= ?
+                       and a.data between (
+                           select data_inicio from periodo where id = ?
+                       ) and (
+                           select data_fim from periodo where id = ?
+                       )
+                     order by a.data desc, a.id
+                    """, (rs, rowNum) -> rs.getObject("id", UUID.class),
+                    LocalDate.now(RECIFE), trimestreId, trimestreId);
+        }
+        if (aulas.size() > 100) {
+            return aulas.subList(0, 100);
+        }
+        return aulas;
+    }
+
+    private void registrarPresenca(UUID aula, UUID aluno, String situacao) throws Exception {
+        api("PUT", "/api/v1/aulas/" + aula + "/frequencias",
+                Map.of("itens", List.of(Map.of("alunoId", aluno.toString(), "situacao", situacao))),
+                professorToken).andExpect(status().isNoContent());
+    }
+
+    private void setFrequencias(List<UUID> aulas, UUID aluno, IntFunction<String> situacao)
+            throws Exception {
+        for (int i = 0; i < aulas.size(); i++) {
+            api("PUT", "/api/v1/aulas/" + aulas.get(i) + "/frequencias",
+                    Map.of("itens", List.of(Map.of("alunoId", aluno.toString(),
+                            "situacao", situacao.apply(i)))), professorToken)
+                    .andExpect(status().isNoContent());
+        }
+    }
+
+    private String criterioRegular() throws Exception {
+        JsonNode criterios = resposta(api("GET", "/api/v1/criterios", null, professorToken)
+                .andExpect(status().isOk()));
+        for (JsonNode criterio : criterios) {
+            String codigo = criterio.get("codigo").asString();
+            if (!codigo.equals("PRESENCA") && !codigo.startsWith("PONTUALIDADE_")) {
+                return codigo;
+            }
+        }
+        throw new IllegalStateException("Não há critério regular ativo para os testes");
+    }
+
+    private void lancarCriterio(UUID aula, UUID aluno, String criterio) throws Exception {
+        api("POST", "/api/v1/aulas/" + aula + "/criterios",
+                criterios(aluno, criterio), professorToken).andExpect(status().isNoContent());
+    }
+
+    private Map<String, Object> criterios(UUID aluno, String criterio) {
+        return Map.of("lancamentos", List.of(Map.of(
+                "alunoId", aluno.toString(), "criterio", criterio)));
+    }
+
+    private void lancarSaldoInicial(UUID aluno, int valor) throws Exception {
+        api("POST", "/api/v1/alunos/" + aluno + "/saldo-inicial",
+                Map.of("valor", valor), professorToken).andExpect(status().isCreated());
+    }
+
+    private JsonNode registrarVisita(UUID visitante, UUID aluno, UUID aula) throws Exception {
+        return resposta(api("POST", "/api/v1/visitas",
+                Map.of("aulaId", aula.toString(), "alunoId", aluno.toString(),
+                        "visitanteId", visitante.toString()), professorToken)
+                .andExpect(status().isCreated()));
+    }
+
+    private int saldo(UUID aluno) {
+        Integer saldo = jdbc.queryForObject(
+                "select saldo_dracmas from usuario where id = ?", Integer.class, aluno);
+        return saldo == null ? 0 : saldo;
+    }
+
+    private long totalCriterios(UUID aula, UUID aluno) {
+        Long total = jdbc.queryForObject("""
+                select coalesce(sum(valor), 0) from lancamento_dracma
+                 where aula_id = ? and aluno_id = ? and criterio_id is not null
+                """, Long.class, aula, aluno);
+        return total == null ? 0 : total;
+    }
+
+    private long pontos(UUID aula, UUID aluno) {
+        Long total = jdbc.queryForObject("""
+                select coalesce(sum(valor), 0) from lancamento_dracma
+                 where aula_id = ? and aluno_id = ? and criterio_id is not null and conta_pontos = true
+                """, Long.class, aula, aluno);
+        return total == null ? 0 : total;
+    }
+
+    private String nomeUsuario(UUID aluno) {
+        return jdbc.queryForObject("select nome_usuario from usuario where id = ?", String.class, aluno);
+    }
+
+    private void lancarCriteriosEmTodasAulas(List<UUID> aulas, UUID aluno) throws Exception {
+        List<String> codigos = jdbc.query("""
+                select codigo from criterio
+                 where ativo = true and codigo <> 'PRESENCA'
+                   and codigo not like 'PONTUALIDADE_%'
+                 order by codigo
+                """, (rs, rowNum) -> rs.getString("codigo"));
+        for (UUID aula : aulas) {
+            List<Map<String, String>> lancamentos = codigos.stream()
+                    .map(codigo -> Map.of("alunoId", aluno.toString(), "criterio", codigo))
+                    .toList();
+            if (!lancamentos.isEmpty()) {
+                api("POST", "/api/v1/aulas/" + aula + "/criterios",
+                        Map.of("lancamentos", lancamentos), professorToken)
+                        .andExpect(status().isNoContent());
+            }
+        }
+    }
+
+    private JsonNode item(JsonNode itens, UUID id) {
+        for (JsonNode item : itens) {
+            if (id.toString().equals(item.get("alunoId").asString())) {
+                return item;
+            }
+        }
+        throw new AssertionError("O aluno não apareceu no resultado");
+    }
+
+    private void assertCodigo(ResultActions response, String codigo) throws Exception {
+        assertEquals(codigo, resposta(response).get("codigo").asString());
+    }
+
+    private JsonNode resposta(ResultActions response) throws Exception {
+        return json.readTree(response.andReturn().getResponse().getContentAsString());
+    }
+
+    private JsonNode respostaComStatus(ResultActions response, int esperado) throws Exception {
+        var resultado = response.andReturn();
+        JsonNode corpo = json.readTree(resultado.getResponse().getContentAsString());
+        if (resultado.getResponse().getStatus() != esperado) {
+            assertEquals(esperado, resultado.getResponse().getStatus(),
+                    corpo.path("codigo").asString());
+        }
+        return corpo;
+    }
+
+    private ResultActions api(String method, String path, Object body, String token) throws Exception {
+        MockHttpServletRequestBuilder request = switch (method) {
+            case "GET" -> get(path);
+            case "POST" -> post(path);
+            case "PUT" -> put(path);
+            case "PATCH" -> patch(path);
+            case "DELETE" -> delete(path);
+            default -> throw new IllegalArgumentException("Método HTTP não suportado");
+        };
+        if (token != null) {
+            request.header("Authorization", "Bearer " + token);
+        }
+        if (body != null) {
+            request.contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body));
+        }
+        return mockMvc.perform(request);
+    }
+
+    private void assertStatus(RequestSpec rota, String token, int esperado) throws Exception {
+        int atual = api(rota.method(), rota.path(), rota.body(), token)
+                .andReturn().getResponse().getStatus();
+        assertEquals(esperado, atual, rota.method() + " " + rota.path());
+    }
+
+    private MvcResult executarComRollback(RequestSpec rota) {
+        MvcResult resultado = new TransactionTemplate(transactionManager).execute(transaction -> {
+            transaction.setRollbackOnly();
+            try {
+                return api(rota.method(), rota.path(), rota.body(), professorToken).andReturn();
+            } catch (Exception exception) {
+                throw new IllegalStateException("Falha ao testar a rota " + rota.path(), exception);
+            }
+        });
+        return java.util.Objects.requireNonNull(resultado);
+    }
+
+    private record RequestSpec(String method, String path, Object body) {
+    }
+}

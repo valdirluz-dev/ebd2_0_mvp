@@ -12,8 +12,10 @@ import org.slf4j.MDC;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -63,6 +65,11 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(AccessDeniedException.class)
     ResponseEntity<ErroApi> tratarPermissao(AccessDeniedException exception, HttpServletRequest request) {
+        var authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || authentication instanceof AnonymousAuthenticationToken) {
+            return resposta(HttpStatus.UNAUTHORIZED, "TOKEN_AUSENTE_OU_INVALIDO",
+                    "Autenticação necessária", request, List.of(), Map.of());
+        }
         return resposta(HttpStatus.FORBIDDEN, "SEM_PERMISSAO", "Acesso não permitido",
                 request, List.of(), Map.of());
     }
@@ -77,6 +84,12 @@ public class GlobalExceptionHandler {
         if (encontrarSqlException(exception) != null) {
             return tratarErroBanco(exception, request);
         }
+        Throwable causa = exception;
+        while (causa.getCause() != null) {
+            causa = causa.getCause();
+        }
+        LOGGER.error("Erro interno tipo={} causa={} requestId={}",
+                exception.getClass().getSimpleName(), causa.getClass().getSimpleName(), MDC.get("requestId"));
         return resposta(HttpStatus.INTERNAL_SERVER_ERROR, "ERRO_INTERNO", "Ocorreu um erro interno",
                 request, List.of(), Map.of());
     }
@@ -100,8 +113,12 @@ public class GlobalExceptionHandler {
             mapping = mappingSqlState(sqlException.getSQLState(), mensagemSql, request.getRequestURI());
         }
         String sqlState = sqlException == null ? null : sqlException.getSQLState();
-        if (sqlState != null && (sqlState.startsWith("23") || "P0001".equals(sqlState))) {
-            LOGGER.warn("Erro de banco SQLSTATE={} requestId={}", sqlState, MDC.get("requestId"));
+        if (sqlState != null) {
+            if (sqlState.startsWith("23") || "P0001".equals(sqlState)) {
+                LOGGER.warn("Erro de banco SQLSTATE={} requestId={}", sqlState, MDC.get("requestId"));
+            } else {
+                LOGGER.error("Erro de banco SQLSTATE={} requestId={}", sqlState, MDC.get("requestId"));
+            }
         }
         if (mapping == null) {
             return resposta(HttpStatus.INTERNAL_SERVER_ERROR, "ERRO_INTERNO", "Ocorreu um erro interno",

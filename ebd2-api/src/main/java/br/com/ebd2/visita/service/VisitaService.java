@@ -98,7 +98,7 @@ public class VisitaService {
                     true, aula.trimestreId(), decisaoId);
         }
 
-        UUID visitaId = repository.criarVisita(visitante.id(), aula.id(), request.alunoId());
+        UUID visitaId = repository.criarVisita(visitante.id(), aula.trimestreId(), aula.id());
         int visitas = repository.contarVisitas(visitante.id(),
                 repository.buscarTrimestre(aula.trimestreId()).orElseThrow());
         String decisao = trimestreVisitante == null ? null : trimestreVisitante.decisao();

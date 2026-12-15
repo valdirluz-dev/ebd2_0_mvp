@@ -14,3 +14,4 @@
 - B8 grava justificativas e produtos pelo esquema existente; o limite de rejeições fica a cargo do gatilho do banco, e notificações aguardam a camada de comunicação.
 - B9 parte 2 lista versículos autenticados, recebe lotes como `{versiculos:[...]}` e mantém notificações isoladas pelo destinatário; datas de auditoria incluem os dias informados.
 - O Spring Boot 4 registra apenas o bean `JsonMapper` do Jackson 3 (`tools.jackson`); o módulo de auditoria usa esse bean em vez do `ObjectMapper` do Jackson 2 (`com.fasterxml.jackson`), que não é registrado pela autoconfiguração.
+- B10 mantém os critérios de uma aula em lançamentos compensatórios quando a frequência retorna de falta para presença.

@@ -72,7 +72,7 @@ public class RankingRepository {
                      where trimestre_id = ?
                 ),
                 frequencias as (
-                    select aluno_id, presencas, percentual
+                    select aluno_id, presencas, percentual_frequencia as percentual
                       from vw_frequencia_trimestre
                      where trimestre_id = ?
                 ),
@@ -202,7 +202,8 @@ public class RankingRepository {
 
     public Optional<FrequenciaTrimestre> buscarFrequenciaTrimestre(UUID alunoId, UUID trimestreId) {
         return jdbc.query("""
-                select presencas, aulas_total, percentual
+                select presencas, aulas_registradas as aulas_total,
+                       percentual_frequencia as percentual
                   from vw_frequencia_trimestre
                  where aluno_id = ? and trimestre_id = ?
                 """, (rs, rowNum) -> new FrequenciaTrimestre(
@@ -306,7 +307,8 @@ public class RankingRepository {
                            u.foto_caminho as foto_url,
                            p.valor,
                            coalesce(ps.presencas, 0)::bigint as presencas,
-                           (fs.aluno_id is not null and coalesce(fs.percentual, 100) < ?) as inativo
+                           (fs.aluno_id is not null
+                               and coalesce(fs.percentual_frequencia, 100) < ?) as inativo
                       from usuario u
                       join pontuacao p on p.aluno_id = u.id
                       left join presencas_scope ps on ps.aluno_id = u.id

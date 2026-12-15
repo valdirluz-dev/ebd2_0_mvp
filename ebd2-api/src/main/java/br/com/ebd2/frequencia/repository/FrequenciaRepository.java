@@ -214,6 +214,37 @@ public class FrequenciaRepository {
                 rs.getObject("criterio_id", UUID.class), rs.getLong("liquido")), aulaId, alunoId);
     }
 
+    public List<SaldoCriterio> listarCriteriosRevertidos(UUID aulaId, UUID alunoId) {
+        return jdbc.query("""
+                select ld.criterio_id, c.dracmas as liquido
+                  from lancamento_dracma ld
+                  join criterio c on c.id = ld.criterio_id
+                 where ld.aula_id = ? and ld.aluno_id = ?
+                    and exists (
+                        select 1
+                          from lancamento_dracma criterio
+                         where criterio.aula_id = ld.aula_id
+                           and criterio.aluno_id = ld.aluno_id
+                           and criterio.criterio_id = ld.criterio_id
+                           and criterio.origem = 'CRITERIO'
+                    )
+                   and exists (
+                       select 1
+                         from lancamento_dracma ajuste
+                        where ajuste.aula_id = ld.aula_id
+                          and ajuste.aluno_id = ld.aluno_id
+                          and ajuste.criterio_id = ld.criterio_id
+                          and ajuste.origem = 'AJUSTE'
+                          and ajuste.motivo = 'Presença alterada para F'
+                          and ajuste.valor < 0
+                   )
+                 group by ld.criterio_id, c.dracmas
+                having sum(ld.valor) = 0
+                 order by ld.criterio_id
+                """, (rs, rowNum) -> new SaldoCriterio(
+                rs.getObject("criterio_id", UUID.class), rs.getLong("liquido")), aulaId, alunoId);
+    }
+
     public boolean existeCriterioLancado(UUID aulaId, UUID alunoId, UUID criterioId) {
         Boolean existe = jdbc.queryForObject("""
                 select exists (

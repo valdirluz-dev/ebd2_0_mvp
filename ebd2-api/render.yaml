@@ -15,3 +15,5 @@ services:
         sync: false
       - key: CORS_ORIGENS
         sync: false
+      - key: SPRING_PROFILES_ACTIVE
+        value: prod

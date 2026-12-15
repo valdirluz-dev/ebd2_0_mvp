@@ -34,7 +34,7 @@ public class ProdutoController {
     }
 
     @GetMapping
-    @PreAuthorize("!#root.args[1] or hasRole('PROFESSOR')")
+    @PreAuthorize("!#p1 or hasRole('PROFESSOR')")
     public List<ProdutoResponse> listar(
             @RequestParam(required = false) String tipo,
             @RequestParam(defaultValue = "false") boolean incluirInativos) {
