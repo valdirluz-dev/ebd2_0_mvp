@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -24,7 +25,12 @@ public class ReconciliacaoArquivosService {
     }
 
     public List<UUID> listarOrfaos() {
-        List<UUID> ids = materiaisJdbc.queryForList("SELECT id FROM arquivo", UUID.class);
+        List<UUID> ids;
+        try {
+            ids = materiaisJdbc.queryForList("SELECT id FROM arquivo", UUID.class);
+        } catch (DataAccessException exception) {
+            throw new ArmazenamentoIndisponivelException(exception);
+        }
         return ids.stream()
                 .filter(id -> !principalJdbc.queryForObject(
                         "SELECT EXISTS(SELECT 1 FROM material WHERE arquivo_id = ?)",
@@ -36,12 +42,8 @@ public class ReconciliacaoArquivosService {
     public int removerOrfaos() {
         int removidos = 0;
         for (UUID id : listarOrfaos()) {
-            try {
-                armazenamento.excluir(id);
-                removidos++;
-            } catch (RuntimeException exception) {
-                // Melhor esforço: um arquivo individual não bloqueia os demais.
-            }
+            armazenamento.excluir(id);
+            removidos++;
         }
         return removidos;
     }

@@ -16,3 +16,4 @@
 - O Spring Boot 4 registra apenas o bean `JsonMapper` do Jackson 3 (`tools.jackson`); o módulo de auditoria usa esse bean em vez do `ObjectMapper` do Jackson 2 (`com.fasterxml.jackson`), que não é registrado pela autoconfiguração.
 - B10 mantém os critérios de uma aula em lançamentos compensatórios quando a frequência retorna de falta para presença.
 - Materiais usam banco separado apenas por JDBC, com pool máximo de 2; o segundo Flyway é executado separadamente e a reconciliação expõe `GET /api/v1/materiais/arquivos/orfaos` e `DELETE /api/v1/materiais/arquivos/orfaos`.
+- B11 padroniza os metadados de materiais em `DadosMaterialRequest`; `ordem` ausente vale `0`, `ativo` ausente vale `true`, a listagem pública exibe apenas materiais ativos, e o PUT substitui todos os metadados, preservando o arquivo somente quando o tipo não muda e nenhum novo arquivo é enviado.

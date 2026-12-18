@@ -3,9 +3,13 @@ package br.com.ebd2.material.armazenamento;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -22,13 +26,17 @@ public class PostgresArmazenamentoArquivo implements ArmazenamentoArquivo {
 
     @Override
     public UUID salvar(byte[] conteudo) {
-        UUID id = UUID.randomUUID();
-        String hash = sha256(conteudo);
-        jdbc.update("""
-                INSERT INTO arquivo (id, conteudo, tamanho_bytes, sha256)
-                VALUES (?, ?, ?, ?)
-                """, id, conteudo, conteudo.length, hash);
-        return id;
+        try {
+            UUID id = UUID.randomUUID();
+            String hash = sha256(conteudo);
+            jdbc.update("""
+                    INSERT INTO arquivo (id, conteudo, tamanho_bytes, sha256)
+                    VALUES (?, ?, ?, ?)
+                    """, id, conteudo, conteudo.length, hash);
+            return id;
+        } catch (DataAccessException exception) {
+            throw new ArmazenamentoIndisponivelException(exception);
+        }
     }
 
     @Override
@@ -40,6 +48,8 @@ public class PostgresArmazenamentoArquivo implements ArmazenamentoArquivo {
                     id);
         } catch (EmptyResultDataAccessException exception) {
             throw new ArquivoNaoEncontradoException(id);
+        } catch (DataAccessException exception) {
+            throw new ArmazenamentoIndisponivelException(exception);
         }
     }
 
@@ -52,12 +62,40 @@ public class PostgresArmazenamentoArquivo implements ArmazenamentoArquivo {
                     id);
         } catch (EmptyResultDataAccessException exception) {
             throw new ArquivoNaoEncontradoException(id);
+        } catch (DataAccessException exception) {
+            throw new ArmazenamentoIndisponivelException(exception);
+        }
+    }
+
+    @Override
+    public Map<UUID, Long> tamanhos(List<UUID> ids) {
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        try {
+            String placeholders = ids.stream().map(ignored -> "?").collect(Collectors.joining(","));
+            return jdbc.query("""
+                    SELECT id, tamanho_bytes FROM arquivo WHERE id IN (%s)
+                    """.formatted(placeholders), resultSet -> {
+                Map<UUID, Long> tamanhos = new java.util.HashMap<>();
+                while (resultSet.next()) {
+                    tamanhos.put(resultSet.getObject("id", UUID.class),
+                            resultSet.getLong("tamanho_bytes"));
+                }
+                return Map.copyOf(tamanhos);
+            }, ids.toArray());
+        } catch (DataAccessException exception) {
+            throw new ArmazenamentoIndisponivelException(exception);
         }
     }
 
     @Override
     public void excluir(UUID id) {
-        jdbc.update("DELETE FROM arquivo WHERE id = ?", id);
+        try {
+            jdbc.update("DELETE FROM arquivo WHERE id = ?", id);
+        } catch (DataAccessException exception) {
+            throw new ArmazenamentoIndisponivelException(exception);
+        }
     }
 
     private String sha256(byte[] conteudo) {

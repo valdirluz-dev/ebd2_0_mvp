@@ -21,6 +21,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -55,6 +56,13 @@ public class GlobalExceptionHandler {
     ResponseEntity<ErroApi> tratarJsonInvalido(HttpMessageNotReadableException exception, HttpServletRequest request) {
         return resposta(HttpStatus.BAD_REQUEST, "VALIDACAO", "O corpo da requisição é inválido",
                 request, List.of(), Map.of());
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    ResponseEntity<ErroApi> tratarArquivoGrande(MaxUploadSizeExceededException exception,
+            HttpServletRequest request) {
+        return resposta(HttpStatus.PAYLOAD_TOO_LARGE, "ARQUIVO_GRANDE_DEMAIS",
+                "O arquivo excede o limite permitido", request, List.of(), Map.of());
     }
 
     @ExceptionHandler(AuthenticationException.class)
