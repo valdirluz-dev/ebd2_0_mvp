@@ -52,7 +52,7 @@ public class FrequenciaController {
     }
 
     @GetMapping("/alunos/{alunoId}/frequencias")
-    @PreAuthorize("hasRole('PROFESSOR') or principal.id == #root.args[0]")
+    @PreAuthorize("hasRole('PROFESSOR') or principal.id() == #p0")
     @SecurityRequirement(name = "bearerAuth")
     public List<FrequenciaAlunoResponse> listarHistorico(@PathVariable UUID alunoId,
             @RequestParam(required = false) UUID periodoId,

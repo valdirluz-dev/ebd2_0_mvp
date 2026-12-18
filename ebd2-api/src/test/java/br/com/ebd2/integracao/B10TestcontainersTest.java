@@ -262,6 +262,35 @@ class B10TestcontainersTest {
     }
 
     @Test
+    void alunoAcessaApenasSeusDadosNosEndpointsProtegidosPorIdentificador() throws Exception {
+        UUID aluno = criarAluno();
+        UUID outroAluno = criarAluno();
+        String alunoToken = autenticarAluno(aluno, STUDENT_TEMP_PASSWORD);
+        List<String> rotasDoAluno = List.of(
+                "/api/v1/alunos/" + aluno + "/desempenho",
+                "/api/v1/alunos/" + aluno + "/saldo",
+                "/api/v1/alunos/" + aluno + "/extrato",
+                "/api/v1/alunos/" + aluno + "/frequencias",
+                "/api/v1/alunos/" + aluno);
+        List<String> rotasDeOutroAluno = List.of(
+                "/api/v1/alunos/" + outroAluno + "/desempenho",
+                "/api/v1/alunos/" + outroAluno + "/saldo",
+                "/api/v1/alunos/" + outroAluno + "/extrato",
+                "/api/v1/alunos/" + outroAluno + "/frequencias",
+                "/api/v1/alunos/" + outroAluno);
+
+        for (int i = 0; i < rotasDoAluno.size(); i++) {
+            String rotaDoAluno = rotasDoAluno.get(i);
+            String rotaDeOutroAluno = rotasDeOutroAluno.get(i);
+
+            api("GET", rotaDoAluno, null, null).andExpect(status().isUnauthorized());
+            api("GET", rotaDoAluno, null, alunoToken).andExpect(status().isOk());
+            api("GET", rotaDeOutroAluno, null, alunoToken).andExpect(status().isForbidden());
+            api("GET", rotaDeOutroAluno, null, professorToken).andExpect(status().isOk());
+        }
+    }
+
+    @Test
     void cadaRotaRestritaExigeProfessor() throws Exception {
         UUID aluno = criarAluno();
         String alunoToken = autenticarAluno(aluno, STUDENT_TEMP_PASSWORD);

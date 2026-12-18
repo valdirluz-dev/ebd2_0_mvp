@@ -80,7 +80,7 @@ public class UsuarioController {
     }
 
     @GetMapping("/alunos/{alunoId}")
-    @PreAuthorize("hasRole('PROFESSOR') or principal.id == #root.args[0]")
+    @PreAuthorize("hasRole('PROFESSOR') or principal.id() == #p0")
     @SecurityRequirement(name = "bearerAuth")
     @Operation(summary = "Consulta os dados de um aluno")
     public AlunoResponse buscarAluno(@PathVariable UUID alunoId) {

@@ -4,6 +4,7 @@
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/test/java/br/com/ebd2/comum/controller/HealthControllerTest.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/test/java/br/com/ebd2/comum/security/JwtServiceTest.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/test/java/br/com/ebd2/frequencia/service/FrequenciaServiceTest.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/test/java/br/com/ebd2/integracao/B10TestcontainersTest.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/test/java/br/com/ebd2/justificativa/service/JustificativaServiceTest.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/test/java/br/com/ebd2/loja/service/ProdutoServiceTest.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/test/java/br/com/ebd2/notificacao/service/NotificacaoServiceTest.java

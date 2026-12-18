@@ -96,14 +96,14 @@ public class VisitaController {
     }
 
     @GetMapping("/alunos/{alunoId}/saldo")
-    @PreAuthorize("hasRole('PROFESSOR') or principal.id == #root.args[0]")
+    @PreAuthorize("hasRole('PROFESSOR') or principal.id() == #p0")
     @SecurityRequirement(name = "bearerAuth")
     public SaldoResponse buscarSaldo(@PathVariable UUID alunoId) {
         return service.buscarSaldo(alunoId);
     }
 
     @GetMapping("/alunos/{alunoId}/extrato")
-    @PreAuthorize("hasRole('PROFESSOR') or principal.id == #root.args[0]")
+    @PreAuthorize("hasRole('PROFESSOR') or principal.id() == #p0")
     @SecurityRequirement(name = "bearerAuth")
     public PaginaResponse<ExtratoDracmaResponse> listarExtrato(
             @PathVariable UUID alunoId,

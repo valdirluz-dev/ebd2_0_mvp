@@ -44,7 +44,7 @@ public class RankingController {
     }
 
     @GetMapping("/alunos/{alunoId}/desempenho")
-    @PreAuthorize("hasRole('PROFESSOR') or principal.id == #root.args[0]")
+    @PreAuthorize("hasRole('PROFESSOR') or principal.id() == #p0")
     @SecurityRequirement(name = "bearerAuth")
     public DesempenhoResponse desempenho(
             @PathVariable UUID alunoId,
