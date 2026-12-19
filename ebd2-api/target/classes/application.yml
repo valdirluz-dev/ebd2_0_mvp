@@ -4,6 +4,10 @@ server:
 spring:
   application:
     name: ebd2-api
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
   datasource:
     url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/ebd2}
     username: ${DATABASE_USER:ebd2}
@@ -13,7 +17,7 @@ spring:
       ddl-auto: validate
     open-in-view: false
   flyway:
-    enabled: true
+    enabled: false
     locations: classpath:db/migration
 
 springdoc:
@@ -23,3 +27,8 @@ springdoc:
 app:
   cors-origins: ${CORS_ORIGENS:http://localhost:5173,http://localhost:3000}
   JWT_SECRET: ${JWT_SECRET}
+  materiais:
+    datasource:
+      url: ${MATERIAIS_DATABASE_URL:${DATABASE_URL:jdbc:postgresql://localhost:5432/ebd2}}
+      username: ${MATERIAIS_DATABASE_USER:${DATABASE_USER:ebd2}}
+      password: ${MATERIAIS_DATABASE_PASSWORD:${DATABASE_PASSWORD}}

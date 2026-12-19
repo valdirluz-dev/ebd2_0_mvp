@@ -44,6 +44,13 @@ public class MateriaisDataSourceConfig {
         return new JdbcTemplate(dataSource);
     }
 
+    @Primary
+    @Bean("jdbcTemplate")
+    public JdbcTemplate jdbcTemplate(
+            @Qualifier("principalDataSource") DataSource dataSource) {
+        return new JdbcTemplate(dataSource);
+    }
+
     @Bean
     public Flyway principalFlyway(
             @Qualifier("principalDataSource") DataSource dataSource) {

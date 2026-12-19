@@ -4,9 +4,11 @@ import java.util.UUID;
 import java.util.List;
 import java.util.Map;
 
+import br.com.ebd2.material.TipoConteudo;
+
 public interface ArmazenamentoArquivo {
 
-    UUID salvar(byte[] conteudo);
+    UUID salvar(TipoConteudo tipo, byte[] conteudo);
 
     byte[] ler(UUID id);
 

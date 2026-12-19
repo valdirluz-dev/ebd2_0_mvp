@@ -11,6 +11,12 @@ services:
         sync: false
       - key: DATABASE_PASSWORD
         sync: false
+      - key: MATERIAIS_DATABASE_URL
+        sync: false
+      - key: MATERIAIS_DATABASE_USER
+        sync: false
+      - key: MATERIAIS_DATABASE_PASSWORD
+        sync: false
       - key: JWT_SECRET
         sync: false
       - key: CORS_ORIGENS

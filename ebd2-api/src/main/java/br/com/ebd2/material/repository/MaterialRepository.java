@@ -8,6 +8,7 @@ import java.util.UUID;
 
 import br.com.ebd2.material.CategoriaMaterial;
 import br.com.ebd2.material.TipoConteudo;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -16,7 +17,7 @@ public class MaterialRepository {
 
     private final JdbcTemplate jdbc;
 
-    public MaterialRepository(JdbcTemplate jdbc) {
+    public MaterialRepository(@Qualifier("jdbcTemplate") JdbcTemplate jdbc) {
         this.jdbc = jdbc;
     }
 

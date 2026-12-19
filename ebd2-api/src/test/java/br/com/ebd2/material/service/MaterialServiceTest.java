@@ -60,6 +60,55 @@ class MaterialServiceTest {
     }
 
     @Test
+    void listingLoadsMaterialsAndTheirFileSizes() {
+        UUID materialId = UUID.randomUUID();
+        UUID arquivoId = UUID.randomUUID();
+        when(repository.listarAtivos()).thenReturn(java.util.List.of(new Material(
+                materialId, "Apostila", null, CategoriaMaterial.EBOOK, TipoConteudo.PDF,
+                null, "apostila.pdf", null, 0, true, arquivoId)));
+        when(armazenamento.tamanhos(java.util.List.of(arquivoId)))
+                .thenReturn(java.util.Map.of(arquivoId, 42L));
+
+        var materiais = service.listar();
+
+        assertEquals(42L, materiais.getFirst().tamanhoBytes());
+        verify(repository).listarAtivos();
+        verify(armazenamento).tamanhos(java.util.List.of(arquivoId));
+    }
+
+    @Test
+    void creatingPdfPassesTypeToFileStorage() {
+        UUID arquivoId = UUID.randomUUID();
+        byte[] conteudo = "%PDF-document".getBytes();
+        when(armazenamento.salvar(TipoConteudo.PDF, conteudo)).thenReturn(arquivoId);
+        DadosMaterialRequest dados = new DadosMaterialRequest(
+                "Apostila", null, CategoriaMaterial.EBOOK, TipoConteudo.PDF,
+                null, "apostila.pdf", null, null, null);
+        MockMultipartFile arquivo = new MockMultipartFile(
+                "arquivo", "apostila.pdf", "application/pdf", conteudo);
+
+        service.criar(dados, arquivo);
+
+        verify(armazenamento).salvar(TipoConteudo.PDF, conteudo);
+    }
+
+    @Test
+    void creatingPagePassesTypeToFileStorage() {
+        byte[] conteudo = "<html>pagina</html>".getBytes();
+        when(armazenamento.salvar(TipoConteudo.PAGINA, conteudo))
+                .thenReturn(UUID.randomUUID());
+        DadosMaterialRequest dados = new DadosMaterialRequest(
+                "Página", null, CategoriaMaterial.EBOOK, TipoConteudo.PAGINA,
+                null, "pagina.html", null, null, null);
+        MockMultipartFile arquivo = new MockMultipartFile(
+                "arquivo", "pagina.html", "text/html", conteudo);
+
+        service.criar(dados, arquivo);
+
+        verify(armazenamento).salvar(TipoConteudo.PAGINA, conteudo);
+    }
+
+    @Test
     void invalidPdfIsRejectedAsUnsupportedMediaType() {
         DadosMaterialRequest dados = new DadosMaterialRequest(
                 "Apostila", null, CategoriaMaterial.EBOOK, TipoConteudo.PDF,
@@ -72,7 +121,8 @@ class MaterialServiceTest {
 
         assertEquals(HttpStatus.UNSUPPORTED_MEDIA_TYPE, exception.status());
         assertEquals("ARQUIVO_INVALIDO", exception.codigo());
-        verify(armazenamento, never()).salvar(org.mockito.ArgumentMatchers.any());
+        verify(armazenamento, never()).salvar(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
     }
 
     @Test
@@ -92,7 +142,8 @@ class MaterialServiceTest {
         assertEquals(HttpStatus.BAD_REQUEST, exception.status());
         assertEquals("VALIDACAO", exception.codigo());
         verify(repository, never()).atualizar(org.mockito.ArgumentMatchers.any());
-        verify(armazenamento, never()).salvar(org.mockito.ArgumentMatchers.any());
+        verify(armazenamento, never()).salvar(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
     }
 
     @Test

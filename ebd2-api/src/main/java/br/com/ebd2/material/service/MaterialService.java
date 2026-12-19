@@ -143,7 +143,7 @@ public class MaterialService {
         } else {
             validador.validarPagina(conteudo);
         }
-        return armazenamento.salvar(conteudo);
+        return armazenamento.salvar(dados.tipoConteudo(), conteudo);
     }
 
     private void validarMetadados(DadosMaterialRequest dados) {

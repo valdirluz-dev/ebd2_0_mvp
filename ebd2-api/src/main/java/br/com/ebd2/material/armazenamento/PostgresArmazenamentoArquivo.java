@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import br.com.ebd2.material.TipoConteudo;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.EmptyResultDataAccessException;
@@ -25,14 +26,20 @@ public class PostgresArmazenamentoArquivo implements ArmazenamentoArquivo {
     }
 
     @Override
-    public UUID salvar(byte[] conteudo) {
+    public UUID salvar(TipoConteudo tipo, byte[] conteudo) {
         try {
             UUID id = UUID.randomUUID();
             String hash = sha256(conteudo);
+            String contentType = switch (tipo) {
+                case PDF -> "application/pdf";
+                case PAGINA -> "text/html";
+                case LINK -> throw new IllegalArgumentException(
+                        "Conteúdo LINK não pode ser armazenado como arquivo");
+            };
             jdbc.update("""
-                    INSERT INTO arquivo (id, conteudo, tamanho_bytes, sha256)
-                    VALUES (?, ?, ?, ?)
-                    """, id, conteudo, conteudo.length, hash);
+                    INSERT INTO arquivo (id, tipo, content_type, conteudo, tamanho_bytes, sha256)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """, id, tipo.name(), contentType, conteudo, conteudo.length, hash);
             return id;
         } catch (DataAccessException exception) {
             throw new ArmazenamentoIndisponivelException(exception);

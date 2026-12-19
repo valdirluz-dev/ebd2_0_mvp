@@ -18,10 +18,12 @@ import java.util.UUID;
 import java.util.function.IntFunction;
 
 import br.com.ebd2.Ebd2ApiApplication;
+import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -55,12 +57,20 @@ class B10TestcontainersTest {
     @Container
     private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
 
+    @Container
+    private static final PostgreSQLContainer<?> MATERIAIS_POSTGRES =
+            new PostgreSQLContainer<>("postgres:16-alpine");
+
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry registry) {
         POSTGRES.start();
+        MATERIAIS_POSTGRES.start();
         registry.add("DATABASE_URL", POSTGRES::getJdbcUrl);
         registry.add("DATABASE_USER", POSTGRES::getUsername);
         registry.add("DATABASE_PASSWORD", POSTGRES::getPassword);
+        registry.add("MATERIAIS_DATABASE_URL", MATERIAIS_POSTGRES::getJdbcUrl);
+        registry.add("MATERIAIS_DATABASE_USER", MATERIAIS_POSTGRES::getUsername);
+        registry.add("MATERIAIS_DATABASE_PASSWORD", MATERIAIS_POSTGRES::getPassword);
         registry.add("JWT_SECRET", () -> "b10-test-only-secret-with-at-least-32-characters");
         registry.add("PROFESSOR_USERNAME", () -> PROFESSOR);
         registry.add("PROFESSOR_NOME", () -> "Professor de teste B10");
@@ -74,6 +84,14 @@ class B10TestcontainersTest {
     private JdbcTemplate jdbc;
 
     @Autowired
+    @Qualifier("materiaisJdbcTemplate")
+    private JdbcTemplate materiaisJdbc;
+
+    @Autowired
+    @Qualifier("materiaisDataSource")
+    private HikariDataSource materiaisDataSource;
+
+    @Autowired
     private JsonMapper json;
 
     @Autowired
@@ -82,6 +100,18 @@ class B10TestcontainersTest {
     private String professorPassword = PROFESSOR_TEMP_PASSWORD;
     private String professorToken;
     private UUID trimestreId;
+
+    @Test
+    void flywaysMantemHistoricosNosBancosCorrespondentes() {
+        assertTrue(jdbc.queryForObject(
+                "select to_regclass('public.flyway_schema_history') is not null",
+                Boolean.class));
+        assertTrue(materiaisJdbc.queryForObject(
+                "select to_regclass('public.flyway_schema_history') is not null",
+                Boolean.class));
+        assertFalse(jdbc.getDataSource() == materiaisJdbc.getDataSource());
+        assertEquals(2, materiaisDataSource.getMaximumPoolSize());
+    }
 
     @BeforeEach
     void prepararProfessorETrimestre() throws Exception {

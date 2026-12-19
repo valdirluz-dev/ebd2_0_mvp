@@ -16,7 +16,7 @@ public class ReconciliacaoArquivosService {
     private final ArmazenamentoArquivo armazenamento;
 
     public ReconciliacaoArquivosService(
-            JdbcTemplate principalJdbc,
+            @Qualifier("jdbcTemplate") JdbcTemplate principalJdbc,
             @Qualifier("materiaisJdbcTemplate") JdbcTemplate materiaisJdbc,
             ArmazenamentoArquivo armazenamento) {
         this.principalJdbc = principalJdbc;
