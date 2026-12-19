@@ -9,6 +9,7 @@ import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.postgresql.util.PSQLException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -30,6 +31,10 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(ErroApiException.class)
     ResponseEntity<ErroApi> tratarRegra(ErroApiException exception, HttpServletRequest request) {
+        PSQLException postgresException = encontrarPSQLException(exception);
+        if (postgresException != null && "42703".equals(postgresException.getSQLState())) {
+            return tratarErroBanco(exception, request);
+        }
         return resposta(exception.status(), exception.codigo(), exception.getMessage(), request,
                 List.of(), exception.detalhes());
     }
@@ -122,7 +127,21 @@ public class GlobalExceptionHandler {
         }
         String sqlState = sqlException == null ? null : sqlException.getSQLState();
         if (sqlState != null) {
-            if (sqlState.startsWith("23") || "P0001".equals(sqlState)) {
+            if ("42703".equals(sqlState)) {
+                PSQLException postgresException = encontrarPSQLException(throwable);
+                var serverErrorMessage = postgresException == null
+                        ? null
+                        : postgresException.getServerErrorMessage();
+                String mensagemPrimaria = serverErrorMessage == null ? null : serverErrorMessage.getMessage();
+                String operacao = operacaoBanco(throwable, request);
+                if (mensagemPrimaria == null) {
+                    LOGGER.error("Erro de banco SQLSTATE={} operacao={} requestId={}",
+                            sqlState, operacao, MDC.get("requestId"));
+                } else {
+                    LOGGER.error("Erro de banco SQLSTATE={} operacao={} mensagemPostgres={} requestId={}",
+                            sqlState, operacao, mensagemPrimaria, MDC.get("requestId"));
+                }
+            } else if (sqlState.startsWith("23") || "P0001".equals(sqlState)) {
                 LOGGER.warn("Erro de banco SQLSTATE={} requestId={}", sqlState, MDC.get("requestId"));
             } else {
                 LOGGER.error("Erro de banco SQLSTATE={} requestId={}", sqlState, MDC.get("requestId"));
@@ -142,6 +161,37 @@ public class GlobalExceptionHandler {
             }
         }
         return null;
+    }
+
+    private PSQLException encontrarPSQLException(Throwable throwable) {
+        for (Throwable atual = throwable; atual != null; atual = atual.getCause()) {
+            if (atual instanceof PSQLException postgresException) {
+                return postgresException;
+            }
+        }
+        return null;
+    }
+
+    private String operacaoBanco(Throwable throwable, HttpServletRequest request) {
+        boolean armazenamentoIndisponivel = false;
+        for (Throwable atual = throwable; atual != null; atual = atual.getCause()) {
+            if (atual instanceof ErroApiException erro
+                    && "ARMAZENAMENTO_INDISPONIVEL".equals(erro.codigo())) {
+                armazenamentoIndisponivel = true;
+                break;
+            }
+        }
+        if (armazenamentoIndisponivel && "GET".equals(request.getMethod())
+                && "/api/v1/materiais".equals(request.getRequestURI())) {
+            return "materiais.armazenamento.tamanhos";
+        }
+        if (armazenamentoIndisponivel) {
+            return "materiais.armazenamento";
+        }
+        if ("GET".equals(request.getMethod()) && "/api/v1/materiais".equals(request.getRequestURI())) {
+            return "materiais.listar";
+        }
+        return "api";
     }
 
     private String mensagemSql(Throwable throwable) {
