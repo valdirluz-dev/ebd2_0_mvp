@@ -1,0 +1,291 @@
+package br.com.ebd2.material.integracao;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Supplier;
+
+import javax.sql.DataSource;
+
+import br.com.ebd2.material.CategoriaMaterial;
+import br.com.ebd2.material.TipoConteudo;
+import br.com.ebd2.material.armazenamento.ArquivoNaoEncontradoException;
+import br.com.ebd2.material.armazenamento.PostgresArmazenamentoArquivo;
+import br.com.ebd2.material.armazenamento.ReconciliacaoArquivosService;
+import br.com.ebd2.material.armazenamento.ValidadorArquivoMaterial;
+import br.com.ebd2.material.dto.DadosMaterialRequest;
+import br.com.ebd2.material.repository.MaterialRepository;
+import br.com.ebd2.material.repository.MaterialRepository.Material;
+import br.com.ebd2.material.service.MaterialService;
+import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.configuration.FluentConfiguration;
+import org.flywaydb.core.api.MigrationVersion;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+@Testcontainers
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+class MaterialPostgresIntegrationTest {
+
+    private static final UUID LEGACY_LINK_ID =
+            UUID.fromString("00000000-0000-0000-0000-000000000020");
+
+    @Container
+    private static final PostgreSQLContainer<?> PRINCIPAL_POSTGRES =
+            new PostgreSQLContainer<>("postgres:16-alpine");
+
+    @Container
+    private static final PostgreSQLContainer<?> MATERIAIS_POSTGRES =
+            new PostgreSQLContainer<>("postgres:16-alpine");
+
+    private JdbcTemplate principalJdbc;
+    private JdbcTemplate materiaisJdbc;
+    private TransactionTemplate principalTransaction;
+    private MaterialRepository repository;
+    private PostgresArmazenamentoArquivo armazenamento;
+    private ReconciliacaoArquivosService reconciliacao;
+    private MaterialService service;
+    private Set<String> constraintsLegadas;
+
+    @BeforeAll
+    void aplicarMigracoes() {
+        DataSource principalDataSource = criarDataSource(PRINCIPAL_POSTGRES);
+        DataSource materiaisDataSource = criarDataSource(MATERIAIS_POSTGRES);
+        principalJdbc = new JdbcTemplate(principalDataSource);
+        materiaisJdbc = new JdbcTemplate(materiaisDataSource);
+        principalTransaction = new TransactionTemplate(
+                new DataSourceTransactionManager(principalDataSource));
+
+        flyway(principalDataSource, "classpath:db/migration")
+                .target(MigrationVersion.fromVersion("19"))
+                .load()
+                .migrate();
+        Set<String> constraintsV19 = Set.copyOf(principalJdbc.queryForList("""
+                SELECT conname
+                FROM pg_constraint
+                WHERE conrelid = 'material'::regclass
+                  AND contype = 'c'
+                """, String.class));
+        constraintsLegadas = Set.of("ck_material_coerencia", "ck_material_link");
+        assertTrue(constraintsV19.containsAll(constraintsLegadas));
+        assertTrue(constraintsV19.contains("ck_material_tipo"));
+        comAtor(() -> principalJdbc.update("""
+                INSERT INTO material (id, titulo, categoria, link, ordem, tipo_conteudo)
+                VALUES (?, 'Material legado', 'EBOOK', 'https://exemplo.org/legado', 0, 'LINK')
+                """, LEGACY_LINK_ID));
+
+        flyway(principalDataSource, "classpath:db/migration").load().migrate();
+        flyway(materiaisDataSource, "classpath:db/migration-materiais").load().migrate();
+        assertEquals("https://exemplo.org/legado", principalJdbc.queryForObject(
+                "SELECT url FROM material WHERE id = ?", String.class, LEGACY_LINK_ID));
+        assertTrue(principalJdbc.queryForObject(
+                "SELECT ativo FROM material WHERE id = ?", Boolean.class, LEGACY_LINK_ID));
+
+        repository = new MaterialRepository(principalJdbc);
+        armazenamento = new PostgresArmazenamentoArquivo(materiaisJdbc);
+        reconciliacao = new ReconciliacaoArquivosService(
+                principalJdbc, materiaisJdbc, armazenamento);
+        service = new MaterialService(
+                repository, armazenamento, new ValidadorArquivoMaterial(), reconciliacao);
+    }
+
+    @BeforeEach
+    void limparDados() {
+        comAtor(() -> principalJdbc.update("DELETE FROM material"));
+        materiaisJdbc.update("DELETE FROM arquivo");
+    }
+
+    @Test
+    void aplicaV19EV20EmSequenciaEAtualizaAsConstraintsLegadas() {
+        assertEquals(List.of("19", "20"), principalJdbc.queryForList("""
+                SELECT version
+                FROM flyway_schema_history
+                WHERE version IN ('19', '20')
+                ORDER BY installed_rank
+                """, String.class));
+        assertEquals(Set.of("ck_material_coerencia", "ck_material_link"), constraintsLegadas);
+
+        Set<String> constraintsAtuais = Set.copyOf(principalJdbc.queryForList("""
+                SELECT conname
+                FROM pg_constraint
+                WHERE conrelid = 'material'::regclass
+                  AND contype = 'c'
+                """, String.class));
+        constraintsLegadas.forEach(nome -> assertFalse(constraintsAtuais.contains(nome), nome));
+        assertTrue(constraintsAtuais.contains("ck_material_conteudo_arquivo"));
+        assertTrue(constraintsAtuais.contains("ck_material_tipo"));
+
+        assertEquals("text", tipoColuna("descricao"));
+        assertEquals("text", tipoColuna("url"));
+        assertEquals("text", tipoColuna("preview_url"));
+        assertEquals("boolean", tipoColuna("ativo"));
+        assertEquals("NO", nulabilidadeColuna("ativo"));
+        assertEquals("YES", nulabilidadeColuna("descricao"));
+        assertEquals("YES", nulabilidadeColuna("url"));
+        assertEquals("YES", nulabilidadeColuna("preview_url"));
+        assertEquals("YES", nulabilidadeColuna("link"));
+        assertTrue(defaultColuna("ativo").contains("true"));
+    }
+
+    @Test
+    void listaCriaAtualizaBaixaEExcluiOsTresTiposDeMaterial() {
+        assertTrue(service.listar().isEmpty());
+
+        var link = comAtor(() -> service.criar(
+                dados(TipoConteudo.LINK, "Aula em vídeo", "https://exemplo.org/aula",
+                        null, true),
+                null));
+        byte[] pdfBytes = "%PDF-1.7 conteudo".getBytes();
+        var pdf = comAtor(() -> service.criar(
+                dados(TipoConteudo.PDF, "Revista", null, "revista.pdf", true),
+                new MockMultipartFile("arquivo", "revista.pdf", "application/pdf", pdfBytes)));
+        byte[] paginaBytes = "<html><body>Aula</body></html>".getBytes();
+        var pagina = comAtor(() -> service.criar(
+                dados(TipoConteudo.PAGINA, "Pagina", null, "aula.html", true),
+                new MockMultipartFile("arquivo", "aula.html", "text/html", paginaBytes)));
+
+        List<?> listados = service.listar();
+        assertEquals(3, listados.size());
+        assertNotNull(pdf.tamanhoBytes());
+        assertNotNull(pagina.tamanhoBytes());
+        assertNull(link.tamanhoBytes());
+        UUID pdfArquivoId = repository.buscar(pdf.id()).orElseThrow().arquivoId();
+        UUID paginaArquivoId = repository.buscar(pagina.id()).orElseThrow().arquivoId();
+
+        var atualizado = comAtor(() -> service.atualizar(
+                link.id(),
+                dados(TipoConteudo.LINK, "Aula atualizada", "https://exemplo.org/nova-aula",
+                        null, false),
+                null));
+        assertEquals("Aula atualizada", atualizado.titulo());
+        assertFalse(atualizado.ativo());
+        assertEquals("https://exemplo.org/nova-aula", repository.buscar(link.id()).orElseThrow().url());
+
+        var download = service.conteudo(pdf.id(), null);
+        assertArrayEquals(pdfBytes, download.bytes());
+        assertArrayEquals(pdfBytes, armazenamento.ler(pdfArquivoId));
+
+        comAtor(() -> service.excluir(pagina.id()));
+        assertTrue(repository.buscar(pagina.id()).isEmpty());
+        assertThrows(ArquivoNaoEncontradoException.class,
+                () -> armazenamento.ler(paginaArquivoId));
+    }
+
+    @Test
+    void constraintsRejeitamInconsistenciasParaLinkPdfEPagina() {
+        UUID arquivoId = UUID.randomUUID();
+
+        assertViolacao(constraint("LINK", null, null, null));
+        assertViolacao(constraint("LINK", "https://exemplo.org", "arquivo.pdf", arquivoId));
+        assertViolacao(constraint("PDF", "https://exemplo.org", "arquivo.pdf", arquivoId));
+        assertViolacao(constraint("PDF", null, null, arquivoId));
+        assertViolacao(constraint("PAGINA", null, null, arquivoId));
+    }
+
+    @Test
+    void armazenamentoSecundarioRecuperaConteudoEReconciliacaoRemoveOrfaos() {
+        byte[] conteudo = {1, 2, 3, 4};
+        UUID arquivoId = armazenamento.salvar(TipoConteudo.PDF, conteudo);
+        assertArrayEquals(conteudo, armazenamento.ler(arquivoId));
+
+        assertEquals(List.of(arquivoId), reconciliacao.listarOrfaos());
+        assertEquals(1, reconciliacao.removerOrfaos());
+        assertTrue(reconciliacao.listarOrfaos().isEmpty());
+        assertThrows(ArquivoNaoEncontradoException.class, () -> armazenamento.ler(arquivoId));
+    }
+
+    private void assertViolacao(Material material) {
+        assertThrows(DataIntegrityViolationException.class,
+                () -> comAtor(() -> repository.criar(material)));
+    }
+
+    private Material constraint(String tipo, String url, String nomeArquivo, UUID arquivoId) {
+        return new Material(UUID.randomUUID(), "Teste", null, CategoriaMaterial.EBOOK,
+                TipoConteudo.valueOf(tipo), url, nomeArquivo, null, 0, true, arquivoId);
+    }
+
+    private DadosMaterialRequest dados(
+            TipoConteudo tipo, String titulo, String url, String nomeArquivo, boolean ativo) {
+        return new DadosMaterialRequest(titulo, "Descrição", CategoriaMaterial.EBOOK, tipo,
+                url, nomeArquivo, null, 0, ativo);
+    }
+
+    private <T> T comAtor(Supplier<T> operacao) {
+        return principalTransaction.execute(status -> {
+            principalJdbc.queryForObject("SELECT set_config('ebd.ator_id', ?, true)",
+                    String.class, "");
+            return operacao.get();
+        });
+    }
+
+    private void comAtor(Runnable operacao) {
+        comAtor(() -> {
+            operacao.run();
+            return null;
+        });
+    }
+
+    private String tipoColuna(String coluna) {
+        return principalJdbc.queryForObject("""
+                SELECT data_type
+                FROM information_schema.columns
+                WHERE table_schema = current_schema()
+                  AND table_name = 'material'
+                  AND column_name = ?
+                """, String.class, coluna);
+    }
+
+    private String nulabilidadeColuna(String coluna) {
+        return principalJdbc.queryForObject("""
+                SELECT is_nullable
+                FROM information_schema.columns
+                WHERE table_schema = current_schema()
+                  AND table_name = 'material'
+                  AND column_name = ?
+                """, String.class, coluna);
+    }
+
+    private String defaultColuna(String coluna) {
+        return principalJdbc.queryForObject("""
+                SELECT column_default
+                FROM information_schema.columns
+                WHERE table_schema = current_schema()
+                  AND table_name = 'material'
+                  AND column_name = ?
+                """, String.class, coluna);
+    }
+
+    private DataSource criarDataSource(PostgreSQLContainer<?> postgres) {
+        DriverManagerDataSource dataSource = new DriverManagerDataSource();
+        dataSource.setDriverClassName("org.postgresql.Driver");
+        dataSource.setUrl(postgres.getJdbcUrl());
+        dataSource.setUsername(postgres.getUsername());
+        dataSource.setPassword(postgres.getPassword());
+        return dataSource;
+    }
+
+    private FluentConfiguration flyway(DataSource dataSource, String location) {
+        return Flyway.configure()
+                .dataSource(dataSource)
+                .locations(location);
+    }
+}
