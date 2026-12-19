@@ -1,14 +1,27 @@
 package br.com.ebd2.comum.config;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 
+import java.io.IOException;
+import java.net.URISyntaxException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
 import javax.sql.DataSource;
 
+import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.Location;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
@@ -49,6 +62,42 @@ class MateriaisDataSourceConfigTest {
     }
 
     @Test
+    void flywaysUseExclusiveLocationsAndTheirOwnDataSources() {
+        DataSource principalDataSource = mock(DataSource.class);
+        DataSource materiaisDataSource = mock(DataSource.class);
+        MateriaisDataSourceConfig config = new MateriaisDataSourceConfig();
+
+        Flyway principalFlyway = config.criarPrincipalFlyway(principalDataSource);
+        Flyway materiaisFlyway = config.criarMateriaisFlyway(materiaisDataSource);
+        Set<String> principalLocations = locations(principalFlyway);
+        Set<String> materiaisLocations = locations(materiaisFlyway);
+
+        assertEquals(Set.of("classpath:db/migration"), principalLocations);
+        assertEquals(Set.of("classpath:db/migration-materiais"), materiaisLocations);
+        assertSame(principalDataSource, principalFlyway.getConfiguration().getDataSource());
+        assertSame(materiaisDataSource, materiaisFlyway.getConfiguration().getDataSource());
+        assertTrue(principalLocations.stream().noneMatch(materiaisLocations::contains));
+    }
+
+    @Test
+    void compiledMigrationsUseExpectedDirectoriesAndFlywayNaming() throws Exception {
+        Path principalDirectory = resourceDirectory("db/migration");
+        Path materiaisDirectory = resourceDirectory("db/migration-materiais");
+        List<String> principalFiles = directFileNames(principalDirectory);
+        List<String> materiaisFiles = directFileNames(materiaisDirectory);
+
+        assertTrue(principalFiles.stream()
+                .allMatch(name -> name.matches("V\\d+__.+\\.sql")));
+        assertTrue(principalFiles.contains("V19__adiciona_tabela_para_materiais.sql"));
+        assertTrue(principalFiles.stream()
+                .map(name -> name.substring(1, name.indexOf("__")))
+                .distinct()
+                .count() == principalFiles.size());
+        assertEquals(List.of("V1__cria_tabela_arquivo.sql"), materiaisFiles);
+        assertFalse(Files.exists(principalDirectory.resolve("materiais")));
+    }
+
+    @Test
     void materiaisDataSourceFailsClearlyWhenAnyDedicatedCredentialIsMissing() {
         assertMissingConfiguration("", "user", "password");
         assertMissingConfiguration("url", "", "password");
@@ -72,5 +121,26 @@ class MateriaisDataSourceConfigTest {
 
         assertNotNull(qualifier);
         assertEquals(expectedDataSource, qualifier.value());
+    }
+
+    private Set<String> locations(Flyway flyway) {
+        return Arrays.stream(flyway.getConfiguration().getLocations())
+                .map(Location::toString)
+                .collect(Collectors.toSet());
+    }
+
+    private Path resourceDirectory(String name) throws IOException, URISyntaxException {
+        var resource = getClass().getClassLoader().getResource(name);
+        assertNotNull(resource, "Recurso compilado não encontrado: " + name);
+        return Path.of(resource.toURI());
+    }
+
+    private List<String> directFileNames(Path directory) throws IOException {
+        try (Stream<Path> entries = Files.list(directory)) {
+            List<Path> paths = entries.sorted().toList();
+            assertTrue(paths.stream().allMatch(Files::isRegularFile),
+                    "Diretório de migrations deve conter apenas arquivos: " + directory);
+            return paths.stream().map(path -> path.getFileName().toString()).toList();
+        }
     }
 }

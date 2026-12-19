@@ -57,10 +57,7 @@ public class MateriaisDataSourceConfig {
     @Bean
     public Flyway principalFlyway(
             @Qualifier("principalDataSource") DataSource dataSource) {
-        Flyway flyway = Flyway.configure()
-                .dataSource(dataSource)
-                .locations("classpath:db/migration")
-                .load();
+        Flyway flyway = criarPrincipalFlyway(dataSource);
         flyway.migrate();
         return flyway;
     }
@@ -68,13 +65,23 @@ public class MateriaisDataSourceConfig {
     @Bean
     public Flyway materiaisFlyway(
             @Qualifier("materiaisDataSource") DataSource dataSource) {
-        Flyway flyway = Flyway.configure()
-                .dataSource(dataSource)
-                .locations("classpath:db/migration-materiais",
-                        "classpath:db/migration/materiais")
-                .load();
+        Flyway flyway = criarMateriaisFlyway(dataSource);
         flyway.migrate();
         return flyway;
+    }
+
+    Flyway criarPrincipalFlyway(DataSource dataSource) {
+        return Flyway.configure()
+                .dataSource(dataSource)
+                .locations("classpath:db/migration")
+                .load();
+    }
+
+    Flyway criarMateriaisFlyway(DataSource dataSource) {
+        return Flyway.configure()
+                .dataSource(dataSource)
+                .locations("classpath:db/migration-materiais")
+                .load();
     }
 
     private HikariConfig hikari(String url, String username, String password) {
