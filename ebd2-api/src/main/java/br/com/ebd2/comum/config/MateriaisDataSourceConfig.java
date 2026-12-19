@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.DependsOn;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -16,6 +17,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 public class MateriaisDataSourceConfig {
 
     @Primary
+    @DependsOn("materiaisDataSource")
     @Bean("principalDataSource")
     public DataSource principalDataSource(
             @Value("${spring.datasource.url}") String url,
@@ -32,6 +34,7 @@ public class MateriaisDataSourceConfig {
             @Value("${app.materiais.datasource.url}") String url,
             @Value("${app.materiais.datasource.username}") String username,
             @Value("${app.materiais.datasource.password}") String password) {
+        validarConfiguracaoMateriais(url, username, password);
         HikariConfig config = hikari(url, username, password);
         config.setMaximumPoolSize(2);
         config.setPoolName("materiais");
@@ -81,5 +84,15 @@ public class MateriaisDataSourceConfig {
         config.setPassword(password);
         config.setDriverClassName("org.postgresql.Driver");
         return config;
+    }
+
+    private void validarConfiguracaoMateriais(String url, String username, String password) {
+        if (url == null || url.isBlank()
+                || username == null || username.isBlank()
+                || password == null || password.isBlank()) {
+            throw new IllegalStateException(
+                    "Configure MATERIAIS_DATABASE_URL, MATERIAIS_DATABASE_USER e "
+                            + "MATERIAIS_DATABASE_PASSWORD para conectar ao banco de materiais.");
+        }
     }
 }
