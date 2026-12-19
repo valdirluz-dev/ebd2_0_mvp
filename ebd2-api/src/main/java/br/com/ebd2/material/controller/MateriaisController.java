@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 
+import br.com.ebd2.comum.web.ErroApiException;
 import br.com.ebd2.material.TipoConteudo;
 import br.com.ebd2.material.dto.DadosMaterialRequest;
 import br.com.ebd2.material.dto.MaterialResponse;
@@ -69,7 +70,7 @@ public class MateriaisController {
     }
 
     @GetMapping("/{id}/conteudo")
-    @PreAuthorize("hasAnyRole('ALUNO', 'PROFESSOR')")
+    @PreAuthorize("permitAll()")
     public ResponseEntity<byte[]> conteudo(
             @PathVariable UUID id,
             @RequestParam(defaultValue = "false") boolean download,
@@ -79,6 +80,7 @@ public class MateriaisController {
         if (conteudo.naoModificado()) {
             return ResponseEntity.status(HttpStatus.NOT_MODIFIED).headers(headers).build();
         }
+        headers.setContentLength(conteudo.bytes().length);
         return ResponseEntity.ok().headers(headers).body(conteudo.bytes());
     }
 
@@ -89,14 +91,19 @@ public class MateriaisController {
     }
 
     private HttpHeaders cabecalhosConteudo(ConteudoMaterial conteudo, boolean download) {
+        TipoConteudo tipo = conteudo.material().tipoConteudo();
+        if (tipo != TipoConteudo.PDF && tipo != TipoConteudo.PAGINA) {
+            throw arquivoInvalido();
+        }
+
         HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(conteudo.material().tipoConteudo() == TipoConteudo.PDF
+        headers.setContentType(tipo == TipoConteudo.PDF
                 ? MediaType.APPLICATION_PDF
                 : MediaType.parseMediaType("text/html;charset=UTF-8"));
         headers.setContentDisposition((download
                 ? ContentDisposition.attachment()
                 : ContentDisposition.inline())
-                .filename(conteudo.material().nomeArquivo(), StandardCharsets.UTF_8)
+                .filename(nomeArquivoSeguro(conteudo.material().nomeArquivo()), StandardCharsets.UTF_8)
                 .build());
         headers.setETag("\"" + conteudo.sha256() + "\"");
         headers.setCacheControl("private, no-cache");
@@ -104,6 +111,25 @@ public class MateriaisController {
         headers.set("Content-Security-Policy",
                 "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data: https:");
         return headers;
+    }
+
+    private String nomeArquivoSeguro(String nomeArquivo) {
+        if (nomeArquivo == null || nomeArquivo.isBlank()) {
+            throw arquivoInvalido();
+        }
+        String seguro = nomeArquivo.strip()
+                .replace('/', '_')
+                .replace('\\', '_')
+                .replaceAll("\\p{Cc}", "_");
+        if (seguro.isBlank() || seguro.equals(".") || seguro.equals("..") || seguro.length() > 255) {
+            throw arquivoInvalido();
+        }
+        return seguro;
+    }
+
+    private ErroApiException arquivoInvalido() {
+        return new ErroApiException(HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+                "ARQUIVO_INVALIDO", "Tipo ou nome de arquivo inválido");
     }
 
     public record RemocaoOrfaosResponse(int removidos) {

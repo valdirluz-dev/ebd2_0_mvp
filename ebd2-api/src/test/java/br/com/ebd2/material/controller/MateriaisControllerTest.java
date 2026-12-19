@@ -1,6 +1,7 @@
 package br.com.ebd2.material.controller;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -41,6 +42,7 @@ class MateriaisControllerTest {
         String contentDisposition = response.getHeaders().getFirst(HttpHeaders.CONTENT_DISPOSITION);
         assertTrue(contentDisposition.startsWith("inline;"));
         assertTrue(contentDisposition.contains("filename*=UTF-8''"));
+        assertEquals(7L, response.getHeaders().getContentLength());
     }
 
     @Test
@@ -57,6 +59,25 @@ class MateriaisControllerTest {
         var response = controller.conteudo(materialId, true, new MockHttpServletRequest());
 
         assertTrue(response.getHeaders().getFirst(HttpHeaders.CONTENT_DISPOSITION).startsWith("attachment;"));
+    }
+
+    @Test
+    void contentDispositionSanitizesUntrustedFilenameAndSetsContentLength() {
+        UUID materialId = UUID.randomUUID();
+        MaterialService service = mock(MaterialService.class);
+        MaterialResponse material = new MaterialResponse(
+                materialId, "Apostila", null, CategoriaMaterial.EBOOK, TipoConteudo.PDF,
+                null, "../apostila\r\nX-Injected: true.pdf", null, 0, true, 5L);
+        when(service.conteudo(materialId, null))
+                .thenReturn(new ConteudoMaterial(material, "cd34", new byte[] {1, 2, 3}, false));
+
+        var response = new MateriaisController(service)
+                .conteudo(materialId, false, new MockHttpServletRequest());
+
+        String contentDisposition = response.getHeaders().getFirst(HttpHeaders.CONTENT_DISPOSITION);
+        assertFalse(contentDisposition.contains("\r"));
+        assertFalse(contentDisposition.contains("\n"));
+        assertEquals(3L, response.getHeaders().getContentLength());
     }
 
     @Test

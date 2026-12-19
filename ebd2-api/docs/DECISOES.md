@@ -18,3 +18,4 @@
 - Materiais usam banco separado apenas por JDBC, com pool máximo de 2; o segundo Flyway é executado separadamente e a reconciliação expõe `GET /api/v1/materiais/arquivos/orfaos` e `DELETE /api/v1/materiais/arquivos/orfaos`.
 - O `jdbcTemplate` nomeado é primário para tabelas de sistema; o `materiaisJdbcTemplate` atende somente o banco de arquivos, persistindo `PDF`/`application/pdf` e `PAGINA`/`text/html`.
 - B11 padroniza os metadados de materiais em `DadosMaterialRequest`; `ordem` ausente vale `0`, `ativo` ausente vale `true`, a listagem pública exibe apenas materiais ativos, e o PUT substitui todos os metadados, preservando o arquivo somente quando o tipo não muda e nenhum novo arquivo é enviado.
+- A leitura e o download de arquivos de materiais ativos são públicos; materiais inativos sempre retornam 404, e o nome enviado em `Content-Disposition` é sanitizado sem expor o identificador do armazenamento.

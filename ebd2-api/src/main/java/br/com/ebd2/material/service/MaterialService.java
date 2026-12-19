@@ -6,8 +6,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import br.com.ebd2.comum.security.UsuarioLogado;
-import br.com.ebd2.comum.security.UsuarioPrincipal;
 import br.com.ebd2.comum.web.ErroApiException;
 import br.com.ebd2.material.TipoConteudo;
 import br.com.ebd2.material.armazenamento.ArmazenamentoArquivo;
@@ -100,7 +98,7 @@ public class MaterialService {
     @Transactional(readOnly = true)
     public ConteudoMaterial conteudo(UUID id, String ifNoneMatch) {
         Material material = repository.buscar(id).orElseThrow(this::naoEncontrado);
-        if (!material.ativo() && !professorAtual()) {
+        if (!material.ativo()) {
             throw naoEncontrado();
         }
         if (material.tipoConteudo() == TipoConteudo.LINK || material.arquivoId() == null) {
@@ -246,11 +244,6 @@ public class MaterialService {
         } else {
             armazenamento.excluir(id);
         }
-    }
-
-    private boolean professorAtual() {
-        UsuarioPrincipal usuario = UsuarioLogado.usuarioAtual();
-        return usuario != null && "PROFESSOR".equals(usuario.perfil());
     }
 
     private boolean temArquivo(MultipartFile arquivo) {

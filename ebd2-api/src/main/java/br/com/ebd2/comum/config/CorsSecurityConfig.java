@@ -90,7 +90,8 @@ public class CorsSecurityConfig {
                                 "/api/v1/calendario").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/rankings/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/produtos", "/api/v1/produtos/**").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/materiais").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/materiais",
+                                "/api/v1/materiais/*/conteudo").permitAll()
                         .anyRequest().authenticated())
                 .addFilterBefore(new JwtAuthenticationFilter(jwtService, revokedSessions, jsonMapper),
                         UsernamePasswordAuthenticationFilter.class)

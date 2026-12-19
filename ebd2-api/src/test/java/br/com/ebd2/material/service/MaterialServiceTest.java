@@ -60,6 +60,21 @@ class MaterialServiceTest {
     }
 
     @Test
+    void inactiveMaterialIsNotFound() {
+        UUID materialId = UUID.randomUUID();
+        when(repository.buscar(materialId)).thenReturn(java.util.Optional.of(new Material(
+                materialId, "Apostila", null, CategoriaMaterial.EBOOK, TipoConteudo.PDF,
+                null, "apostila.pdf", null, 0, false, UUID.randomUUID())));
+
+        ErroApiException exception = assertThrows(ErroApiException.class,
+                () -> service.conteudo(materialId, null));
+
+        assertEquals(HttpStatus.NOT_FOUND, exception.status());
+        assertEquals("NAO_ENCONTRADO", exception.codigo());
+        verify(armazenamento, never()).lerHash(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
     void listingLoadsMaterialsAndTheirFileSizes() {
         UUID materialId = UUID.randomUUID();
         UUID arquivoId = UUID.randomUUID();
