@@ -29,6 +29,6 @@ app:
   JWT_SECRET: ${JWT_SECRET}
   materiais:
     datasource:
-      url: ${MATERIAIS_DATABASE_URL:${DATABASE_URL:jdbc:postgresql://localhost:5432/ebd2}}
-      username: ${MATERIAIS_DATABASE_USER:${DATABASE_USER:ebd2}}
-      password: ${MATERIAIS_DATABASE_PASSWORD:${DATABASE_PASSWORD}}
+      url: ${MATERIAIS_DATABASE_URL:}
+      username: ${MATERIAIS_DATABASE_USER:}
+      password: ${MATERIAIS_DATABASE_PASSWORD:}
