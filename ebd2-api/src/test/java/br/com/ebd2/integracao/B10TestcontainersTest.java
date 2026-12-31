@@ -292,6 +292,20 @@ class B10TestcontainersTest {
     }
 
     @Test
+    void encerrarArquivaOResultadoEReabrirPermiteEncerrarDeNovo() throws Exception {
+        UUID aluno = criarAluno();
+        String base = "/api/v1/periodos/" + trimestreId;
+
+        api("POST", base + "/encerrar", null, professorToken).andExpect(status().isNoContent());
+        JsonNode arquivado = respostaComStatus(api("GET", base + "/resultado", null, professorToken), 200);
+        assertEquals("SEM_FREQUENCIA", item(arquivado, aluno).get("motivoInelegivel").asString());
+
+        api("POST", base + "/reabrir", null, professorToken).andExpect(status().isNoContent());
+        api("POST", base + "/encerrar", null, professorToken).andExpect(status().isNoContent());
+        api("POST", base + "/reabrir", null, professorToken).andExpect(status().isNoContent());
+    }
+
+    @Test
     void alunoAcessaApenasSeusDadosNosEndpointsProtegidosPorIdentificador() throws Exception {
         UUID aluno = criarAluno();
         UUID outroAluno = criarAluno();
