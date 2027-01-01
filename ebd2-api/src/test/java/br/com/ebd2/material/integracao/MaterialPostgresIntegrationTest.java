@@ -7,6 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.util.List;
 import java.util.Set;
@@ -15,23 +18,28 @@ import java.util.function.Supplier;
 
 import javax.sql.DataSource;
 
+import br.com.ebd2.badge.repository.BadgeJpaRepository;
 import br.com.ebd2.comum.web.ErroApiException;
+import br.com.ebd2.imagem.armazenamento.ArmazenamentoImagem;
+import br.com.ebd2.imagem.armazenamento.ArmazenamentoImagem.ImagemArmazenada;
+import br.com.ebd2.imagem.repository.ImagemRepository;
+import br.com.ebd2.imagem.service.ImagemService;
+import br.com.ebd2.loja.repository.ProdutoJpaRepository;
 import br.com.ebd2.material.CategoriaMaterial;
 import br.com.ebd2.material.TipoConteudo;
 import br.com.ebd2.material.armazenamento.ArquivoNaoEncontradoException;
 import br.com.ebd2.material.armazenamento.PostgresArmazenamentoArquivo;
-import br.com.ebd2.imagem.armazenamento.PostgresArmazenamentoImagem;
 import br.com.ebd2.material.armazenamento.ReconciliacaoArquivosService;
 import br.com.ebd2.material.armazenamento.ValidadorArquivoMaterial;
-import br.com.ebd2.imagem.repository.ImagemRepository;
-import br.com.ebd2.imagem.service.ImagemService;
 import br.com.ebd2.material.dto.DadosMaterialRequest;
+import br.com.ebd2.material.repository.MaterialImagemReferenceJpaRepository;
 import br.com.ebd2.material.repository.MaterialRepository;
 import br.com.ebd2.material.repository.MaterialRepository.Material;
 import br.com.ebd2.material.service.MaterialService;
+import br.com.ebd2.usuario.repository.UsuarioJpaRepository;
 import org.flywaydb.core.Flyway;
-import org.flywaydb.core.api.configuration.FluentConfiguration;
 import org.flywaydb.core.api.MigrationVersion;
+import org.flywaydb.core.api.configuration.FluentConfiguration;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -66,7 +74,7 @@ class MaterialPostgresIntegrationTest {
     private TransactionTemplate principalTransaction;
     private MaterialRepository repository;
     private PostgresArmazenamentoArquivo armazenamento;
-    private PostgresArmazenamentoImagem armazenamentoImagens;
+    private ArmazenamentoImagem armazenamentoImagens;
     private ReconciliacaoArquivosService reconciliacao;
     private ImagemService imagens;
     private MaterialService service;
@@ -108,10 +116,18 @@ class MaterialPostgresIntegrationTest {
 
         repository = new MaterialRepository(principalJdbc);
         armazenamento = new PostgresArmazenamentoArquivo(materiaisJdbc);
-        armazenamentoImagens = new PostgresArmazenamentoImagem(materiaisJdbc);
+        armazenamentoImagens = armazenamentoImagemJdbc();
         reconciliacao = new ReconciliacaoArquivosService(
                 principalJdbc, materiaisJdbc, armazenamento);
-        imagens = new ImagemService(armazenamentoImagens, new ImagemRepository(principalJdbc),
+        var referenciasImagem = mock(MaterialImagemReferenceJpaRepository.class);
+        when(referenciasImagem.existsByPreviewUrl(anyString())).thenAnswer(invocacao ->
+                principalJdbc.queryForObject(
+                        "select exists(select 1 from material where preview_url = ?)",
+                        Boolean.class, invocacao.getArgument(0, String.class)));
+        imagens = new ImagemService(armazenamentoImagens,
+                new ImagemRepository(mock(UsuarioJpaRepository.class),
+                        mock(ProdutoJpaRepository.class), mock(BadgeJpaRepository.class),
+                        referenciasImagem),
                 "http://localhost:8080");
         service = new MaterialService(
                 repository, armazenamento, new ValidadorArquivoMaterial(), reconciliacao, imagens);
@@ -261,6 +277,38 @@ class MaterialPostgresIntegrationTest {
     private void assertViolacao(Material material) {
         assertThrows(DataIntegrityViolationException.class,
                 () -> comAtor(() -> repository.criar(material)));
+    }
+
+    private ArmazenamentoImagem armazenamentoImagemJdbc() {
+        return new ArmazenamentoImagem() {
+            @Override
+            public void salvar(UUID id, String contentType, byte[] conteudo, UUID enviadoPor) {
+                materiaisJdbc.update("""
+                        insert into imagem (id, content_type, tamanho_bytes, conteudo, enviado_por)
+                        values (?, ?, ?, ?, ?)
+                        """, id, contentType, conteudo.length, conteudo, enviadoPor);
+            }
+
+            @Override
+            public ImagemArmazenada ler(UUID id) {
+                return materiaisJdbc.queryForObject("""
+                        select content_type, conteudo from imagem where id = ?
+                        """, (rs, rowNum) -> new ImagemArmazenada(
+                        rs.getString("content_type"), rs.getBytes("conteudo")), id);
+            }
+
+            @Override
+            public boolean existe(UUID id) {
+                return Boolean.TRUE.equals(materiaisJdbc.queryForObject(
+                        "select exists(select 1 from imagem where id = ?)",
+                        Boolean.class, id));
+            }
+
+            @Override
+            public void excluir(UUID id) {
+                materiaisJdbc.update("delete from imagem where id = ?", id);
+            }
+        };
     }
 
     private Material constraint(String tipo, String url, String nomeArquivo, UUID arquivoId) {

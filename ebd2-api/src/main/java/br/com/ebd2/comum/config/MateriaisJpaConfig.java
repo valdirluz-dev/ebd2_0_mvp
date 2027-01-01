@@ -15,7 +15,10 @@ import org.springframework.transaction.PlatformTransactionManager;
 
 @Configuration
 @EnableJpaRepositories(
-        basePackages = "br.com.ebd2.material.armazenamento.repository",
+        basePackages = {
+                "br.com.ebd2.material.armazenamento.repository",
+                "br.com.ebd2.imagem.armazenamento.repository"
+        },
         entityManagerFactoryRef = "materiaisEntityManagerFactory",
         transactionManagerRef = "materiaisTransactionManager")
 public class MateriaisJpaConfig {
@@ -27,7 +30,9 @@ public class MateriaisJpaConfig {
             @Qualifier("materiaisDataSource") javax.sql.DataSource dataSource) {
         return builder
                 .dataSource(dataSource)
-                .packages("br.com.ebd2.material.armazenamento.domain")
+                .packages(
+                        "br.com.ebd2.material.armazenamento.domain",
+                        "br.com.ebd2.imagem.armazenamento.domain")
                 .persistenceUnit("materiais")
                 .properties(Map.of("hibernate.hbm2ddl.auto", "validate"))
                 .build();

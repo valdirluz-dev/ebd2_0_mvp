@@ -12,4 +12,5 @@ public interface BadgeJpaRepository extends JpaRepository<Badge, UUID> {
     @Query("select b from Badge b order by lower(b.nome), b.id")
     List<Badge> findAllOrderByNome();
 
+    boolean existsByImagemCaminho(String imagemCaminho);
 }

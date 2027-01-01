@@ -2,29 +2,24 @@ package br.com.ebd2.imagem.armazenamento;
 
 import java.util.UUID;
 
-import org.springframework.beans.factory.annotation.Qualifier;
+import br.com.ebd2.imagem.armazenamento.domain.ImagemEntity;
+import br.com.ebd2.imagem.armazenamento.repository.ImagemJpaRepository;
 import org.springframework.dao.DataAccessException;
-import org.springframework.dao.EmptyResultDataAccessException;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 @Repository
 public class PostgresArmazenamentoImagem implements ArmazenamentoImagem {
 
-    private final JdbcTemplate jdbc;
+    private final ImagemJpaRepository imagens;
 
-    public PostgresArmazenamentoImagem(
-            @Qualifier("materiaisJdbcTemplate") JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    public PostgresArmazenamentoImagem(ImagemJpaRepository imagens) {
+        this.imagens = imagens;
     }
 
     @Override
     public void salvar(UUID id, String contentType, byte[] conteudo, UUID enviadoPor) {
         try {
-            jdbc.update("""
-                    INSERT INTO imagem (id, content_type, tamanho_bytes, conteudo, enviado_por)
-                    VALUES (?, ?, ?, ?, ?)
-                    """, id, contentType, conteudo.length, conteudo, enviadoPor);
+            imagens.saveAndFlush(new ImagemEntity(id, contentType, conteudo, enviadoPor));
         } catch (DataAccessException exception) {
             throw new ArmazenamentoImagemIndisponivelException(exception);
         }
@@ -33,12 +28,10 @@ public class PostgresArmazenamentoImagem implements ArmazenamentoImagem {
     @Override
     public ImagemArmazenada ler(UUID id) {
         try {
-            return jdbc.queryForObject("""
-                    SELECT content_type, conteudo FROM imagem WHERE id = ?
-                    """, (resultSet, rowNum) -> new ImagemArmazenada(
-                    resultSet.getString("content_type"), resultSet.getBytes("conteudo")), id);
-        } catch (EmptyResultDataAccessException exception) {
-            throw new ImagemNaoEncontradaException();
+            return imagens.findById(id)
+                    .map(imagem -> new ImagemArmazenada(
+                            imagem.getContentType(), imagem.getConteudo()))
+                    .orElseThrow(ImagemNaoEncontradaException::new);
         } catch (DataAccessException exception) {
             throw new ArmazenamentoImagemIndisponivelException(exception);
         }
@@ -47,11 +40,7 @@ public class PostgresArmazenamentoImagem implements ArmazenamentoImagem {
     @Override
     public boolean existe(UUID id) {
         try {
-            Boolean existe = jdbc.queryForObject(
-                    "SELECT EXISTS (SELECT 1 FROM imagem WHERE id = ?)",
-                    Boolean.class,
-                    id);
-            return Boolean.TRUE.equals(existe);
+            return imagens.existsById(id);
         } catch (DataAccessException exception) {
             throw new ArmazenamentoImagemIndisponivelException(exception);
         }
@@ -60,7 +49,7 @@ public class PostgresArmazenamentoImagem implements ArmazenamentoImagem {
     @Override
     public void excluir(UUID id) {
         try {
-            jdbc.update("DELETE FROM imagem WHERE id = ?", id);
+            imagens.deleteById(id);
         } catch (DataAccessException exception) {
             throw new ArmazenamentoImagemIndisponivelException(exception);
         }

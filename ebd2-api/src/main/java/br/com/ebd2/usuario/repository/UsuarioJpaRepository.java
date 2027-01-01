@@ -33,6 +33,8 @@ public interface UsuarioJpaRepository extends JpaRepository<UsuarioEntity, UUID>
 
     boolean existsByPerfil(String perfil);
 
+    boolean existsByFotoCaminho(String fotoCaminho);
+
     @Query("select u.id from UsuarioEntity u where u.perfil = 'ALUNO' and u.ativo = true order by u.id")
     List<UUID> listarIdsAlunosAtivos();
 
