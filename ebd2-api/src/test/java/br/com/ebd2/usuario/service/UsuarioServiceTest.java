@@ -17,6 +17,7 @@ import br.com.ebd2.comum.security.RevokedSessionRegistry;
 import br.com.ebd2.comum.security.UsuarioLogado;
 import br.com.ebd2.comum.security.UsuarioPrincipal;
 import br.com.ebd2.comum.web.ErroApiException;
+import br.com.ebd2.ranking.service.RankingService;
 import br.com.ebd2.usuario.dto.PatchMeRequest;
 import br.com.ebd2.usuario.model.Usuario;
 import br.com.ebd2.usuario.repository.UsuarioRepository;
@@ -30,12 +31,40 @@ class UsuarioServiceTest {
     private final UsuarioWriteService writes = org.mockito.Mockito.mock(UsuarioWriteService.class);
     private final RevokedSessionRegistry revokedSessions =
             org.mockito.Mockito.mock(RevokedSessionRegistry.class);
+    private final RankingService ranking = org.mockito.Mockito.mock(RankingService.class);
     private final JsonMapper jsonMapper = JsonMapper.builder().build();
     private UsuarioService service;
 
     @BeforeEach
     void setUp() {
-        service = new UsuarioService(usuarios, writes, revokedSessions);
+        service = new UsuarioService(usuarios, writes, revokedSessions, ranking);
+    }
+
+    @Test
+    void perfilPublicoIncluiPosicoesDoRanking() {
+        UUID id = UUID.randomUUID();
+        when(usuarios.buscarPerfilPublico(id)).thenReturn(Optional.of(
+                new UsuarioRepository.PerfilPublico(id, "aluno", "Bio", null, null, true)));
+        when(ranking.posicoesPerfil(id)).thenReturn(new RankingService.PosicoesPerfil(2, 1));
+
+        var response = UsuarioLogado.executarComo(principal(id), () -> service.buscarPerfilPublico(id));
+
+        assertEquals(2, response.posicaoDracmas());
+        assertEquals(1, response.posicaoDesempenho());
+    }
+
+    @Test
+    void perfilPublicoRetorna404ParaAlunoDesativadoConsultadoPorOutroAluno() {
+        UUID id = UUID.randomUUID();
+        when(usuarios.buscarPerfilPublico(id)).thenReturn(Optional.of(
+                new UsuarioRepository.PerfilPublico(id, "aluno", "Bio", null, null, false)));
+
+        ErroApiException erro = assertThrows(ErroApiException.class,
+                () -> UsuarioLogado.executarComo(principal(UUID.randomUUID()),
+                        () -> service.buscarPerfilPublico(id)));
+
+        assertEquals("NAO_ENCONTRADO", erro.codigo());
+        verify(ranking, never()).posicoesPerfil(id);
     }
 
     @Test

@@ -11,6 +11,7 @@ import br.com.ebd2.comum.security.RevokedSessionRegistry;
 import br.com.ebd2.comum.security.UsuarioLogado;
 import br.com.ebd2.comum.security.UsuarioPrincipal;
 import br.com.ebd2.comum.web.ErroApiException;
+import br.com.ebd2.ranking.service.RankingService;
 import br.com.ebd2.usuario.dto.AlunoResponse;
 import br.com.ebd2.usuario.dto.AtualizarAlunoRequest;
 import br.com.ebd2.usuario.dto.BackgroundResponse;
@@ -37,13 +38,15 @@ public class UsuarioService {
     private final UsuarioRepository usuarios;
     private final UsuarioWriteService writes;
     private final RevokedSessionRegistry revokedSessions;
+    private final RankingService ranking;
     private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder(10);
 
     public UsuarioService(UsuarioRepository usuarios, UsuarioWriteService writes,
-            RevokedSessionRegistry revokedSessions) {
+            RevokedSessionRegistry revokedSessions, RankingService ranking) {
         this.usuarios = usuarios;
         this.writes = writes;
         this.revokedSessions = revokedSessions;
+        this.ranking = ranking;
     }
 
     @Transactional
@@ -121,8 +124,13 @@ public class UsuarioService {
     public PerfilPublicoResponse buscarPerfilPublico(UUID id) {
         PerfilPublico perfil = usuarios.buscarPerfilPublico(id)
                 .orElseThrow(() -> naoEncontrado("Aluno"));
+        UsuarioPrincipal solicitante = exigirUsuarioLogado();
+        if (!perfil.ativo() && "ALUNO".equals(solicitante.perfil()) && !solicitante.id().equals(id)) {
+            throw naoEncontrado("Aluno");
+        }
+        RankingService.PosicoesPerfil posicoes = ranking.posicoesPerfil(id);
         return new PerfilPublicoResponse(perfil.id(), perfil.nomeUsuario(), perfil.bio(),
-                perfil.fotoUrl(), perfil.backgroundUrl(), null, null);
+                perfil.fotoUrl(), perfil.backgroundUrl(), posicoes.dracmas(), posicoes.desempenho());
     }
 
     @Transactional(readOnly = true)

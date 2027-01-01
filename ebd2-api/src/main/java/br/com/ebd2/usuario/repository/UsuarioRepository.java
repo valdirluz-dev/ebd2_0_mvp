@@ -72,7 +72,7 @@ public class UsuarioRepository {
     public Optional<PerfilPublico> buscarPerfilPublico(UUID id) {
         return jdbc.query("""
                 select u.id, u.nome_usuario, u.bio, u.foto_caminho as foto_url,
-                       p.imagem_url as background_url
+                       p.imagem_url as background_url, u.ativo
                   from usuario u
                   left join produto p on p.id = u.background_produto_id
                  where u.id = ? and u.perfil = 'ALUNO'
@@ -81,7 +81,8 @@ public class UsuarioRepository {
                 rs.getString("nome_usuario"),
                 rs.getString("bio"),
                 rs.getString("foto_url"),
-                rs.getString("background_url")), id).stream().findFirst();
+                rs.getString("background_url"),
+                rs.getBoolean("ativo")), id).stream().findFirst();
     }
 
     public record BackgroundAcquired(UUID produtoId, String nome, String imagemUrl) {
@@ -234,7 +235,8 @@ public class UsuarioRepository {
             LocalDate dataNascimento, String bio, String fotoUrl, boolean ativo, int saldo) {
     }
 
-    public record PerfilPublico(UUID id, String nomeUsuario, String bio, String fotoUrl, String backgroundUrl) {
+    public record PerfilPublico(
+            UUID id, String nomeUsuario, String bio, String fotoUrl, String backgroundUrl, boolean ativo) {
     }
 
     private record ConsultaAlunos(String where, List<Object> parametros) {

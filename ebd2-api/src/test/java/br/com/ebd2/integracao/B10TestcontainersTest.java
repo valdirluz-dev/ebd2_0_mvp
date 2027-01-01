@@ -613,6 +613,24 @@ class B10TestcontainersTest {
                 null, professorToken).andExpect(status().isOk()));
         assertFalse(perfil.has("nome"));
         assertFalse(perfil.has("dataNascimento"));
+        assertTrue(perfil.get("posicaoDracmas").isNull());
+        assertTrue(perfil.get("posicaoDesempenho").isNull());
+    }
+
+    @Test
+    void perfilPublicoIncluiPosicoesEEscondeAlunoDesativadoDeOutroAluno() throws Exception {
+        UUID aluno = criarAluno();
+        UUID outroAluno = criarAluno();
+        JsonNode perfil = resposta(api("GET", "/api/v1/perfis/" + aluno,
+                null, professorToken).andExpect(status().isOk()));
+
+        assertTrue(perfil.get("posicaoDracmas").asInt() > 0);
+        assertTrue(perfil.get("posicaoDesempenho").asInt() > 0);
+
+        jdbc.update("update usuario set ativo = false where id = ?", aluno);
+        String outroToken = autenticarAluno(outroAluno, STUDENT_TEMP_PASSWORD);
+        assertCodigo(api("GET", "/api/v1/perfis/" + aluno, null, outroToken)
+                .andExpect(status().isNotFound()), "NAO_ENCONTRADO");
     }
 
     @Test

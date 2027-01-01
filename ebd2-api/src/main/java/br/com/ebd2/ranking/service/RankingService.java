@@ -54,6 +54,22 @@ public class RankingService {
     }
 
     @Transactional(readOnly = true)
+    public PosicoesPerfil posicoesPerfil(UUID alunoId) {
+        LocalDate hoje = LocalDate.now(FUSO_RECIFE);
+        UUID trimestreId = repository.buscarTrimestreAtual(hoje)
+                .map(Periodo::id)
+                .orElse(null);
+        Integer posicaoDracmas = posicao(
+                repository.listarRanking(TipoRanking.DRACMAS, EscopoRanking.GERAL, trimestreId, hoje),
+                alunoId);
+        Integer posicaoDesempenho = trimestreId == null ? null : posicao(
+                repository.listarRanking(
+                        TipoRanking.DESEMPENHO, EscopoRanking.TRIMESTRE_ATUAL, trimestreId, hoje),
+                alunoId);
+        return new PosicoesPerfil(posicaoDracmas, posicaoDesempenho);
+    }
+
+    @Transactional(readOnly = true)
     public DesempenhoResponse desempenho(UUID alunoId, String escopo) {
         EscopoRanking escopoValido = escopo(escopo, EscopoRanking.TRIMESTRE_ATUAL);
         int frequenciaMinima = parametro("FREQUENCIA_MINIMA_PREMIO_PCT", 80);
@@ -194,6 +210,14 @@ public class RankingService {
                 itens);
     }
 
+    private Integer posicao(List<LinhaRanking> ranking, UUID alunoId) {
+        return ranking.stream()
+                .filter(item -> item.alunoId().equals(alunoId) && !item.inativo() && item.posicao() != null)
+                .map(LinhaRanking::posicao)
+                .findFirst()
+                .orElse(null);
+    }
+
     private Periodo trimestreAtual(LocalDate hoje) {
         return repository.buscarTrimestreAtual(hoje)
                 .orElseThrow(() -> erro(HttpStatus.CONFLICT, "SEM_PERIODO_PARA_DATA",
@@ -217,5 +241,8 @@ public class RankingService {
 
     private static ErroApiException erro(HttpStatus status, String codigo, String mensagem) {
         return new ErroApiException(status, codigo, mensagem);
+    }
+
+    public record PosicoesPerfil(Integer dracmas, Integer desempenho) {
     }
 }

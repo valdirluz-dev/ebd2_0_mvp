@@ -56,6 +56,35 @@ class RankingServiceTest {
     }
 
     @Test
+    void posicoesPerfilMantemDracmasGeraisSemTrimestreEDeixaDesempenhoNulo() {
+        when(repository.buscarTrimestreAtual(hoje())).thenReturn(Optional.empty());
+        when(repository.listarRanking(TipoRanking.DRACMAS, EscopoRanking.GERAL, null, hoje()))
+                .thenReturn(List.of(new LinhaRanking(alunoId, "aluno", null, null, 10, 0, false, 1)));
+
+        var posicoes = service.posicoesPerfil(alunoId);
+
+        assertEquals(1, posicoes.dracmas());
+        assertNull(posicoes.desempenho());
+        verify(repository, never()).listarRanking(
+                TipoRanking.DESEMPENHO, EscopoRanking.TRIMESTRE_ATUAL, null, hoje());
+    }
+
+    @Test
+    void posicoesPerfilDeixaNulasParaAlunoInativoNoRanking() {
+        prepararPeriodo();
+        when(repository.listarRanking(TipoRanking.DRACMAS, EscopoRanking.GERAL, trimestreId, hoje()))
+                .thenReturn(List.of(new LinhaRanking(alunoId, "aluno", null, null, 10, 0, true, null)));
+        when(repository.listarRanking(
+                TipoRanking.DESEMPENHO, EscopoRanking.TRIMESTRE_ATUAL, trimestreId, hoje()))
+                .thenReturn(List.of(new LinhaRanking(alunoId, "aluno", null, null, 10, 0, true, null)));
+
+        var posicoes = service.posicoesPerfil(alunoId);
+
+        assertNull(posicoes.dracmas());
+        assertNull(posicoes.desempenho());
+    }
+
+    @Test
     void frequenciaAusenteERegistroAusenteNasUltimasAulasNaoGeramElegibilidadeNemFalta() {
         prepararPeriodo();
         when(repository.alunoExiste(alunoId)).thenReturn(true);
