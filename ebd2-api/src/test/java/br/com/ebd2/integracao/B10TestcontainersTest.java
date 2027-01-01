@@ -134,6 +134,21 @@ class B10TestcontainersTest {
     }
 
     @Test
+    void loteDeVersiculosIgnoraReferenciasDuplicadas() throws Exception {
+        String referencia = "Referência " + UUID.randomUUID();
+
+        JsonNode resposta = this.resposta(api("POST", "/api/v1/versiculos/lote",
+                Map.of("versiculos", List.of(
+                        Map.of("referencia", referencia, "texto", "Primeiro texto"),
+                        Map.of("referencia", referencia, "texto", "Texto duplicado"))),
+                professorToken).andExpect(status().isOk()));
+
+        assertEquals(1, resposta.get("criados").asInt());
+        assertEquals(1, jdbc.queryForObject(
+                "select count(*) from versiculo where referencia = ?", Integer.class, referencia));
+    }
+
+    @Test
     void imagemEnviadaPorProfessorPodeSerBaixadaSemTokenEAlunoNaoPodeEnviar() throws Exception {
         byte[] png = pngValido();
         MockMultipartFile arquivo = new MockMultipartFile(
