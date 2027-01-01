@@ -33,6 +33,17 @@ public class Frequencia {
     protected Frequencia() {
     }
 
+    public Frequencia(UUID id, UUID aulaId, UUID alunoId, String situacao) {
+        this.id = id;
+        this.aulaId = aulaId;
+        this.alunoId = alunoId;
+        this.situacao = situacao;
+    }
+
+    public UUID getId() {
+        return id;
+    }
+
     public String getSituacao() {
         return situacao;
     }
