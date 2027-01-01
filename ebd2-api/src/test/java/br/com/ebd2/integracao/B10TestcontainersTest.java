@@ -16,6 +16,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.IntFunction;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import br.com.ebd2.Ebd2ApiApplication;
 import br.com.ebd2.notificacao.service.NotificacaoService;
@@ -133,11 +138,13 @@ class B10TestcontainersTest {
         LocalDate hoje = LocalDate.now(RECIFE);
         LocalDate domingo = hoje.minusDays(hoje.getDayOfWeek().getValue() % 7);
         LocalDate terca = domingo.plusDays(2);
-        UUID ebd = garantirAulaDaSemana("EBD", domingo);
-        UUID doutrina = garantirAulaDaSemana("DOUTRINA", terca);
-
-        registrarPresenca(ebd, alunoPresente, "P");
-        registrarPresenca(doutrina, alunoPresente, "FJ");
+        garantirAulaDaSemana("EBD", domingo);
+        garantirAulaDaSemana("DOUTRINA", terca);
+        List<java.util.Map.Entry<UUID, String>> aulasSemana = aulasAtivasLoja(domingo);
+        for (var aula : aulasSemana) {
+            registrarPresenca(aula.getKey(), alunoPresente,
+                    "EBD".equals(aula.getValue()) ? "P" : "FJ");
+        }
 
         JsonNode liberado = resposta(api("GET", "/api/v1/alunos/" + alunoPresente + "/acesso-loja",
                 null, tokenPresente).andExpect(status().isOk()));
@@ -149,12 +156,210 @@ class B10TestcontainersTest {
         assertFalse(semRegistro.get("podeComprar").asBoolean());
         assertEquals("FALTA_EBD", semRegistro.get("motivo").asString());
 
-        api("POST", "/api/v1/aulas/" + ebd + "/cancelar", null, professorToken)
-                .andExpect(status().isNoContent());
+        for (var aula : aulasSemana) {
+            if ("EBD".equals(aula.getValue())) {
+                api("POST", "/api/v1/aulas/" + aula.getKey() + "/cancelar", null, professorToken)
+                        .andExpect(status().isNoContent());
+            }
+        }
         JsonNode cancelada = resposta(api("GET", "/api/v1/alunos/" + alunoPresente + "/acesso-loja",
                 null, tokenPresente).andExpect(status().isOk()));
         assertFalse(cancelada.get("podeComprar").asBoolean());
         assertEquals("SEM_EBD_NA_SEMANA", cancelada.get("motivo").asString());
+    }
+
+    @Test
+    void compraMistaCriaPedidosSeparadosDebitaEAplicaDigital() throws Exception {
+        UUID aluno = criarAluno();
+        lancarSaldoInicial(aluno, 10);
+        liberarAcessoLoja(aluno);
+        int saldoAntes = saldo(aluno);
+        String alunoToken = autenticarAluno(aluno, STUDENT_TEMP_PASSWORD);
+        UUID fisico = criarProduto("Produto físico teste", "FISICO", 6);
+        UUID digital = criarProduto("Background grátis teste", "DIGITAL", 0);
+
+        JsonNode compra = resposta(api("POST", "/api/v1/pedidos",
+                Map.of("itens", List.of(
+                        Map.of("produtoId", fisico.toString(), "quantidade", 1),
+                        Map.of("produtoId", digital.toString(), "quantidade", 1))),
+                alunoToken).andExpect(status().isCreated()));
+
+        JsonNode pedidos = compra.get("pedidos");
+        assertEquals(2, pedidos.size());
+        JsonNode pedidoFisico = pedidos.get(0);
+        JsonNode pedidoDigital = pedidos.get(1);
+        assertEquals("FISICO", pedidoFisico.get("tipo").asString());
+        assertEquals("FEITO", pedidoFisico.get("status").asString());
+        assertEquals(6, pedidoFisico.get("totalDoPedido").asInt());
+        assertEquals(fisico.toString(),
+                pedidoFisico.get("itens").get(0).get("produto").get("id").asString());
+        assertEquals(aluno.toString(), pedidoFisico.get("aluno").get("id").asString());
+        assertEquals("FEITO", pedidoFisico.get("historico").get(0).get("status").asString());
+        assertEquals("DIGITAL", pedidoDigital.get("tipo").asString());
+        assertEquals("CONCLUIDO", pedidoDigital.get("status").asString());
+        assertEquals(0, pedidoDigital.get("totalDoPedido").asInt());
+        assertEquals(saldoAntes - 6, compra.get("saldoApos").asInt());
+        assertEquals(digital, jdbc.queryForObject(
+                "select background_produto_id from usuario where id = ?", UUID.class, aluno));
+        assertEquals(1, jdbc.queryForObject("""
+                select count(*) from lancamento_dracma
+                 where aluno_id = ? and origem = 'COMPRA'
+                """, Integer.class, aluno));
+        assertEquals(1, jdbc.queryForObject("""
+                select count(*) from notificacao
+                 where tipo = 'PEDIDO' and referencia_id = ?
+                """, Integer.class, UUID.fromString(pedidoFisico.get("id").asString())));
+    }
+
+    @Test
+    void produtoGratuitoNaoExigeAcessoNemSaldoNemCriaDebito() throws Exception {
+        UUID aluno = criarAluno();
+        String alunoToken = autenticarAluno(aluno, STUDENT_TEMP_PASSWORD);
+        UUID digital = criarProduto("Background gratuito", "DIGITAL", 0);
+
+        JsonNode compra = resposta(api("POST", "/api/v1/pedidos",
+                Map.of("itens", List.of(Map.of("produtoId", digital.toString(), "quantidade", 1))),
+                alunoToken).andExpect(status().isCreated()));
+
+        assertEquals(0, compra.get("saldoApos").asInt());
+        assertEquals("CONCLUIDO", compra.get("pedidos").get(0).get("status").asString());
+        assertEquals(0, jdbc.queryForObject("""
+                select count(*) from lancamento_dracma
+                 where pedido_id = ? and origem = 'COMPRA'
+                """, Integer.class, UUID.fromString(
+                        compra.get("pedidos").get(0).get("id").asString())));
+        assertEquals(digital, jdbc.queryForObject(
+                "select background_produto_id from usuario where id = ?", UUID.class, aluno));
+    }
+
+    @Test
+    void lojaBloqueadaNaoGravaPedidoNemDebito() throws Exception {
+        UUID aluno = criarAluno();
+        String alunoToken = autenticarAluno(aluno, STUDENT_TEMP_PASSWORD);
+        UUID fisico = criarProduto("Produto loja bloqueada", "FISICO", 4);
+        int pedidosAntes = jdbc.queryForObject(
+                "select count(*) from pedido where usuario_id = ?", Integer.class, aluno);
+
+        JsonNode erro = resposta(api("POST", "/api/v1/pedidos",
+                Map.of("itens", List.of(Map.of("produtoId", fisico.toString(), "quantidade", 1))),
+                alunoToken).andExpect(status().isConflict()));
+
+        assertEquals("LOJA_BLOQUEADA", erro.get("codigo").asString());
+        assertFalse(erro.get("detalhes").get("motivo").isNull());
+        assertEquals(pedidosAntes, jdbc.queryForObject(
+                "select count(*) from pedido where usuario_id = ?", Integer.class, aluno));
+        assertEquals(0, saldo(aluno));
+    }
+
+    @Test
+    void saldoInsuficienteNaoGravaPedidoNemDebito() throws Exception {
+        UUID aluno = criarAluno();
+        lancarSaldoInicial(aluno, 2);
+        liberarAcessoLoja(aluno);
+        int saldoAntes = saldo(aluno);
+        String alunoToken = autenticarAluno(aluno, STUDENT_TEMP_PASSWORD);
+        UUID fisico = criarProduto("Produto saldo insuficiente", "FISICO", 100);
+
+        JsonNode erro = resposta(api("POST", "/api/v1/pedidos",
+                Map.of("itens", List.of(Map.of("produtoId", fisico.toString(), "quantidade", 1))),
+                alunoToken).andExpect(status().isConflict()));
+
+        assertEquals("SALDO_INSUFICIENTE", erro.get("codigo").asString());
+        assertEquals(100 - saldoAntes, erro.get("detalhes").get("faltam").asInt());
+        assertEquals(0, jdbc.queryForObject(
+                "select count(*) from pedido where usuario_id = ?", Integer.class, aluno));
+        assertEquals(saldoAntes, saldo(aluno));
+    }
+
+    @Test
+    void trimestreEncerradoImpedeCompraSemGravarPedido() throws Exception {
+        UUID aluno = criarAluno();
+        String alunoToken = autenticarAluno(aluno, STUDENT_TEMP_PASSWORD);
+        UUID fisico = criarProduto("Produto trimestre encerrado", "FISICO", 3);
+        jdbc.update("update periodo set encerrado_em = current_timestamp where id = ?", trimestreId);
+
+        JsonNode erro;
+        try {
+            erro = resposta(api("POST", "/api/v1/pedidos",
+                    Map.of("itens", List.of(Map.of("produtoId", fisico.toString(), "quantidade", 1))),
+                    alunoToken).andExpect(status().isConflict()));
+        } finally {
+            jdbc.update("update periodo set encerrado_em = null where id = ?", trimestreId);
+        }
+
+        assertEquals("PERIODO_ENCERRADO", erro.get("codigo").asString());
+        assertEquals(0, jdbc.queryForObject(
+                "select count(*) from pedido where usuario_id = ?", Integer.class, aluno));
+    }
+
+    @Test
+    void comprasSimultaneasNaoDeixamSaldoNegativo() throws Exception {
+        UUID aluno = criarAluno();
+        lancarSaldoInicial(aluno, 10);
+        liberarAcessoLoja(aluno);
+        int saldoAntes = saldo(aluno);
+        String alunoToken = autenticarAluno(aluno, STUDENT_TEMP_PASSWORD);
+        int preco = saldoAntes / 2 + 1;
+        UUID fisico = criarProduto("Produto concorrência", "FISICO", preco);
+        Map<String, Object> corpo = Map.of("itens",
+                List.of(Map.of("produtoId", fisico.toString(), "quantidade", 1)));
+        CountDownLatch inicio = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<Integer> primeira = executor.submit(() -> postarCompra(inicio, corpo, alunoToken));
+            Future<Integer> segunda = executor.submit(() -> postarCompra(inicio, corpo, alunoToken));
+            inicio.countDown();
+            List<Integer> status = List.of(
+                    primeira.get(30, TimeUnit.SECONDS),
+                    segunda.get(30, TimeUnit.SECONDS));
+
+            assertEquals(1, status.stream().filter(codigo -> codigo == 201).count());
+            assertEquals(1, status.stream().filter(codigo -> codigo == 409).count());
+            assertEquals(saldoAntes - preco, saldo(aluno));
+            assertEquals(1, jdbc.queryForObject(
+                    "select count(*) from pedido where usuario_id = ?", Integer.class, aluno));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    private int postarCompra(CountDownLatch inicio, Map<String, Object> corpo, String token)
+            throws Exception {
+        inicio.await();
+        return api("POST", "/api/v1/pedidos", corpo, token).andReturn().getResponse().getStatus();
+    }
+
+    private void liberarAcessoLoja(UUID aluno) throws Exception {
+        LocalDate hoje = LocalDate.now(RECIFE);
+        LocalDate domingo = hoje.minusDays(hoje.getDayOfWeek().getValue() % 7);
+        garantirAulaDaSemana("EBD", domingo);
+        garantirAulaDaSemana("DOUTRINA", domingo.plusDays(2));
+        for (var aula : aulasAtivasLoja(domingo)) {
+            registrarPresenca(aula.getKey(), aluno,
+                    "EBD".equals(aula.getValue()) ? "P" : "FJ");
+        }
+    }
+
+    private List<Map.Entry<UUID, String>> aulasAtivasLoja(LocalDate domingo) {
+        return jdbc.query("""
+                select id, tipo from aula
+                 where semana_inicio = ? and tipo in ('EBD', 'DOUTRINA') and status = 'ATIVA'
+                 order by tipo, data, id
+                """, (rs, rowNum) -> Map.entry(
+                rs.getObject("id", UUID.class), rs.getString("tipo")), domingo);
+    }
+
+    private UUID criarProduto(String nome, String tipo, int preco) throws Exception {
+        Map<String, Object> corpo = new java.util.HashMap<>();
+        corpo.put("nome", nome + " " + UUID.randomUUID().toString().substring(0, 8));
+        corpo.put("tipo", tipo);
+        corpo.put("precoDracmas", preco);
+        if ("DIGITAL".equals(tipo)) {
+            corpo.put("imagemUrl", "https://example.test/background.png");
+        }
+        JsonNode produto = resposta(api("POST", "/api/v1/produtos", corpo, professorToken)
+                .andExpect(status().isCreated()));
+        return UUID.fromString(produto.get("id").asString());
     }
 
     @Test

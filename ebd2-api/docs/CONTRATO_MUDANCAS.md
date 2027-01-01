@@ -1,5 +1,7 @@
 # Mudanças no contrato
 
+- P05: `POST /api/v1/pedidos` (ALUNO) recebe `{itens:[{produtoId, quantidade}]}` e responde `201` com `{pedidos, saldoApos}`. Carrinhos mistos devolvem um pedido físico (`FEITO`) e outro digital (`CONCLUIDO`); pedidos pagos debitam no trimestre atual e pedidos físicos notificam o professor.
+
 - B8: `409 JUSTIFICATIVA_JA_PENDENTE` ao tentar criar uma segunda justificativa pendente para a mesma falta. A tentativa de reenvio após três rejeições continua retornando `409 JUSTIFICATIVA_LIMITE_REJEICOES`.
 - B9 parte 2: `GET /versiculos` lista `{id, referencia, texto, createdAt}`; `POST /versiculos/lote` recebe `{versiculos:[{referencia,texto}]}` e retorna `{criados}`. `GET /notificacoes` lista `{id, tipo, titulo, mensagem, referenciaTipo, referenciaId, lida, lidaEm, createdAt}`; marcar notificações retorna `204`.
 - P03: `POST /notificacoes/mensagens` (PROFESSOR) recebe `{destinatarioId?, turma?, mensagem}` e retorna `204`; envia uma notificação `MENSAGEM` para o aluno indicado ou para cada aluno ativo, com referências nulas.
