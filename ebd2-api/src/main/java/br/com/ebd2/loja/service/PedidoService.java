@@ -12,12 +12,14 @@ import br.com.ebd2.comum.security.UsuarioLogado;
 import br.com.ebd2.comum.security.UsuarioPrincipal;
 import br.com.ebd2.comum.web.ErroApiException;
 import br.com.ebd2.loja.dto.CompraResponse;
+import br.com.ebd2.loja.dto.ConsolidadoPedidosResponse;
 import br.com.ebd2.loja.dto.CriarPedidoRequest;
 import br.com.ebd2.loja.dto.PedidoResponse;
 import br.com.ebd2.loja.repository.PedidoRepository;
 import br.com.ebd2.loja.repository.PedidoRepository.AlunoPedido;
 import br.com.ebd2.loja.repository.PedidoRepository.ProdutoCompra;
 import br.com.ebd2.notificacao.service.NotificacaoService;
+import br.com.ebd2.usuario.dto.PaginaResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -157,6 +159,98 @@ public class PedidoService {
         }
 
         return new CompraResponse(pedidos, repository.saldo(aluno.id()));
+    }
+
+    @Transactional(readOnly = true)
+    public PaginaResponse<PedidoResponse> listarAluno(UUID alunoId, String status,
+            int pagina, int tamanho) {
+        UsuarioPrincipal usuario = UsuarioLogado.usuarioAtual();
+        if (usuario == null) {
+            throw erro(HttpStatus.UNAUTHORIZED, "TOKEN_AUSENTE_OU_INVALIDO",
+                    "Autenticação necessária");
+        }
+        if (!"PROFESSOR".equals(usuario.perfil()) && !usuario.id().equals(alunoId)) {
+            throw erro(HttpStatus.FORBIDDEN, "SEM_PERMISSAO",
+                    "Não é permitido consultar pedidos deste aluno");
+        }
+        return listar(alunoId, status, null, null, pagina, tamanho);
+    }
+
+    @Transactional(readOnly = true)
+    public PaginaResponse<PedidoResponse> listarProfessor(String status, String tipo,
+            UUID alunoId, int pagina, int tamanho) {
+        return listar(null, status, tipo, alunoId, pagina, tamanho);
+    }
+
+    @Transactional(readOnly = true)
+    public PedidoResponse buscar(UUID pedidoId) {
+        UsuarioPrincipal usuario = UsuarioLogado.usuarioAtual();
+        if (usuario == null) {
+            throw erro(HttpStatus.UNAUTHORIZED, "TOKEN_AUSENTE_OU_INVALIDO",
+                    "Autenticação necessária");
+        }
+        PedidoResponse pedido = repository.buscarResposta(pedidoId)
+                .orElseThrow(() -> naoEncontrado());
+        if (!"PROFESSOR".equals(usuario.perfil()) && !pedido.aluno().id().equals(usuario.id())) {
+            throw naoEncontrado();
+        }
+        return pedido;
+    }
+
+    @Transactional(readOnly = true)
+    public ConsolidadoPedidosResponse consolidado(String status) {
+        List<String> statuses = separar(status);
+        if (statuses.isEmpty()) {
+            statuses = List.of("FEITO", "COMPRADO");
+        }
+        for (String valor : statuses) {
+            validarStatus(valor);
+        }
+        return repository.consolidado(statuses);
+    }
+
+    private PaginaResponse<PedidoResponse> listar(UUID donoId, String status, String tipo,
+            UUID alunoId, int pagina, int tamanho) {
+        if (pagina < 0 || tamanho < 1 || tamanho > 100) {
+            throw validacao("A paginação solicitada é inválida");
+        }
+        List<String> statuses = separar(status);
+        for (String valor : statuses) {
+            validarStatus(valor);
+        }
+        if (tipo != null) {
+            tipo = tipo.strip().toUpperCase();
+            if (!tipo.equals("FISICO") && !tipo.equals("DIGITAL")) {
+                throw validacao("O tipo deve ser FISICO ou DIGITAL");
+            }
+        }
+        long total = repository.contarPedidos(donoId, statuses, tipo, alunoId);
+        List<PedidoResponse> itens = repository.listarPedidos(
+                donoId, statuses, tipo, alunoId, tamanho, (long) pagina * tamanho);
+        int paginas = total == 0 ? 0 : (int) ((total + tamanho - 1) / tamanho);
+        return new PaginaResponse<>(itens, pagina, tamanho, total, paginas);
+    }
+
+    private List<String> separar(String valor) {
+        if (valor == null || valor.isBlank()) {
+            return List.of();
+        }
+        return java.util.Arrays.stream(valor.split(","))
+                .map(String::strip)
+                .filter(part -> !part.isBlank())
+                .map(String::toUpperCase)
+                .distinct()
+                .toList();
+    }
+
+    private void validarStatus(String status) {
+        if (!List.of("FEITO", "COMPRADO", "ENTREGUE", "CANCELADO", "CONCLUIDO").contains(status)) {
+            throw validacao("Status de pedido inválido");
+        }
+    }
+
+    private ErroApiException naoEncontrado() {
+        return erro(HttpStatus.NOT_FOUND, "NAO_ENCONTRADO", "Pedido não encontrado");
     }
 
     private ErroApiException periodoEncerrado() {
