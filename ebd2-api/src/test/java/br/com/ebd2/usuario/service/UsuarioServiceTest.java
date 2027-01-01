@@ -18,6 +18,7 @@ import br.com.ebd2.comum.security.UsuarioLogado;
 import br.com.ebd2.comum.security.UsuarioPrincipal;
 import br.com.ebd2.comum.web.ErroApiException;
 import br.com.ebd2.ranking.service.RankingService;
+import br.com.ebd2.badge.repository.BadgeRepository;
 import br.com.ebd2.usuario.dto.PatchMeRequest;
 import br.com.ebd2.usuario.model.Usuario;
 import br.com.ebd2.usuario.repository.UsuarioRepository;
@@ -32,12 +33,13 @@ class UsuarioServiceTest {
     private final RevokedSessionRegistry revokedSessions =
             org.mockito.Mockito.mock(RevokedSessionRegistry.class);
     private final RankingService ranking = org.mockito.Mockito.mock(RankingService.class);
+    private final BadgeRepository badges = org.mockito.Mockito.mock(BadgeRepository.class);
     private final JsonMapper jsonMapper = JsonMapper.builder().build();
     private UsuarioService service;
 
     @BeforeEach
     void setUp() {
-        service = new UsuarioService(usuarios, writes, revokedSessions, ranking);
+        service = new UsuarioService(usuarios, writes, revokedSessions, ranking, badges);
     }
 
     @Test

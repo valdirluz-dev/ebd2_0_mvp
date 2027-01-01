@@ -20,3 +20,4 @@
 - O `jdbcTemplate` nomeado é primário para tabelas de sistema; o `materiaisJdbcTemplate` atende somente o banco de arquivos, persistindo `PDF`/`application/pdf` e `PAGINA`/`text/html`.
 - B11 padroniza os metadados de materiais em `DadosMaterialRequest`; `ordem` ausente vale `0`, `ativo` ausente vale `true`, a listagem pública exibe apenas materiais ativos, e o PUT substitui todos os metadados, preservando o arquivo somente quando o tipo não muda e nenhum novo arquivo é enviado.
 - A leitura e o download de arquivos de materiais ativos são públicos; materiais inativos sempre retornam 404, e o nome enviado em `Content-Disposition` é sanitizado sem expor o identificador do armazenamento.
+- P14 mantém o catálogo de badges em JDBC, exige `https://` em imagens novas ou alteradas e conserva linhas removidas em `aluno_badge` para impedir nova concessão automática.

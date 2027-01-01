@@ -12,6 +12,7 @@ import br.com.ebd2.comum.security.UsuarioLogado;
 import br.com.ebd2.comum.security.UsuarioPrincipal;
 import br.com.ebd2.comum.web.ErroApiException;
 import br.com.ebd2.ranking.service.RankingService;
+import br.com.ebd2.badge.repository.BadgeRepository;
 import br.com.ebd2.usuario.dto.AlunoResponse;
 import br.com.ebd2.usuario.dto.AtualizarAlunoRequest;
 import br.com.ebd2.usuario.dto.BackgroundResponse;
@@ -39,14 +40,16 @@ public class UsuarioService {
     private final UsuarioWriteService writes;
     private final RevokedSessionRegistry revokedSessions;
     private final RankingService ranking;
+    private final BadgeRepository badges;
     private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder(10);
 
     public UsuarioService(UsuarioRepository usuarios, UsuarioWriteService writes,
-            RevokedSessionRegistry revokedSessions, RankingService ranking) {
+            RevokedSessionRegistry revokedSessions, RankingService ranking, BadgeRepository badges) {
         this.usuarios = usuarios;
         this.writes = writes;
         this.revokedSessions = revokedSessions;
         this.ranking = ranking;
+        this.badges = badges;
     }
 
     @Transactional
@@ -130,7 +133,8 @@ public class UsuarioService {
         }
         RankingService.PosicoesPerfil posicoes = ranking.posicoesPerfil(id);
         return new PerfilPublicoResponse(perfil.id(), perfil.nomeUsuario(), perfil.bio(),
-                perfil.fotoUrl(), perfil.backgroundUrl(), posicoes.dracmas(), posicoes.desempenho());
+                perfil.fotoUrl(), perfil.backgroundUrl(), posicoes.dracmas(), posicoes.desempenho(),
+                badges.listarConcedidos(id));
     }
 
     @Transactional(readOnly = true)

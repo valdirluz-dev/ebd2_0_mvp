@@ -634,6 +634,52 @@ class B10TestcontainersTest {
     }
 
     @Test
+    void badgesCatalogamConcedemRestauramERemovem() throws Exception {
+        UUID aluno = criarAluno();
+        String alunoToken = autenticarAluno(aluno, STUDENT_TEMP_PASSWORD);
+
+        JsonNode catalogo = resposta(api("GET", "/api/v1/badges", null, alunoToken)
+                .andExpect(status().isOk()));
+        assertTrue(catalogo.isArray());
+
+        JsonNode criado = resposta(api("POST", "/api/v1/badges",
+                Map.of("nome", "Badge integração",
+                        "descricao", "Conquista de teste",
+                        "imagemUrl", "https://cdn.example.com/badge.png"),
+                professorToken).andExpect(status().isCreated()));
+        UUID badgeId = UUID.fromString(criado.get("id").asString());
+        assertEquals("PERSONALIZADO", criado.get("tipo").asString());
+
+        api("POST", "/api/v1/alunos/" + aluno + "/badges",
+                Map.of("badgeId", badgeId.toString()), professorToken)
+                .andExpect(status().isCreated());
+        JsonNode concedidos = resposta(api("GET", "/api/v1/alunos/" + aluno + "/badges",
+                null, alunoToken).andExpect(status().isOk()));
+        assertEquals(1, concedidos.size());
+        assertEquals(badgeId.toString(), concedidos.get(0).get("id").asString());
+
+        assertCodigo(api("POST", "/api/v1/alunos/" + aluno + "/badges",
+                Map.of("badgeId", badgeId.toString()), professorToken)
+                .andExpect(status().isConflict()), "BADGE_JA_CONCEDIDO");
+
+        api("DELETE", "/api/v1/alunos/" + aluno + "/badges/" + badgeId,
+                null, professorToken).andExpect(status().isNoContent());
+        assertCodigo(api("DELETE", "/api/v1/alunos/" + aluno + "/badges/" + badgeId,
+                null, professorToken).andExpect(status().isNotFound()), "NAO_ENCONTRADO");
+        concedidos = resposta(api("GET", "/api/v1/alunos/" + aluno + "/badges",
+                null, alunoToken).andExpect(status().isOk()));
+        assertEquals(0, concedidos.size());
+
+        api("POST", "/api/v1/alunos/" + aluno + "/badges",
+                Map.of("badgeId", badgeId.toString()), professorToken)
+                .andExpect(status().isCreated());
+        JsonNode perfil = resposta(api("GET", "/api/v1/perfis/" + aluno,
+                null, professorToken).andExpect(status().isOk()));
+        assertTrue(perfil.get("badges").isArray());
+        assertEquals(1, perfil.get("badges").size());
+    }
+
+    @Test
     void elegibilidadeDaPremiacaoDesclassificaFrequenciaBaixaEFaltaRecente() throws Exception {
         UUID frequenciaBaixa = criarAluno();
         UUID faltaRecente = criarAluno();
