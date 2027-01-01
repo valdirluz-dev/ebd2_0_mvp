@@ -2,6 +2,7 @@ package br.com.ebd2.ranking.repository;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -242,6 +243,72 @@ public class RankingRepository {
                 rs.getString("situacao")), hoje, trimestreId, trimestreId, alunoId);
     }
 
+    public List<PontosGrupo> listarPontosPorGrupo(UUID alunoId, UUID trimestreId) {
+        String filtroTrimestre = trimestreId == null ? "" : "and v.trimestre_id = ?";
+        Object[] parametros = trimestreId == null
+                ? new Object[]{alunoId}
+                : new Object[]{trimestreId, alunoId};
+        String sql = """
+                with ativos as (
+                    select id
+                      from usuario
+                     where perfil = 'ALUNO' and ativo = true
+                ),
+                grupos(grupo) as (
+                    values ('PRESENCA'), ('BIBLIA'), ('PERGUNTAS'), ('INTERACAO'),
+                           ('PONTUALIDADE'), ('AULA_MINISTRADA'), ('VISITANTES')
+                ),
+                pontos_por_aluno as (
+                    select a.id as aluno_id, g.grupo,
+                           coalesce(sum(v.pontos), 0)::integer as pontos
+                      from ativos a
+                      cross join grupos g
+                      left join vw_pontos_grupo_trimestre v
+                        on v.aluno_id = a.id
+                       and v.grupo = g.grupo
+                       %s
+                     group by a.id, g.grupo
+                )
+                select grupo,
+                       max(pontos) filter (where aluno_id = ?)::integer as pontos_aluno,
+                       round(avg(pontos), 2) as media_turma
+                  from pontos_por_aluno
+                 group by grupo
+                 order by array_position(
+                     array['PRESENCA','BIBLIA','PERGUNTAS','INTERACAO','PONTUALIDADE','AULA_MINISTRADA','VISITANTES'],
+                     grupo)
+                """.formatted(filtroTrimestre);
+        return jdbc.query(sql, (rs, rowNum) -> new PontosGrupo(
+                rs.getString("grupo"),
+                rs.getInt("pontos_aluno"),
+                rs.getBigDecimal("media_turma")), parametros);
+    }
+
+    public boolean existeLancamentoNaEscala(UUID trimestreId) {
+        String sql = trimestreId == null
+                ? """
+                  select exists (
+                      select 1
+                        from vw_pontos_grupo_trimestre v
+                        join usuario u on u.id = v.aluno_id
+                       where u.perfil = 'ALUNO' and u.ativo = true
+                  )
+                  """
+                : """
+                  select exists (
+                      select 1
+                        from vw_pontos_grupo_trimestre v
+                        join usuario u on u.id = v.aluno_id
+                       where u.perfil = 'ALUNO' and u.ativo = true
+                         and v.trimestre_id = ?
+                  )
+                  """;
+        Boolean existe = trimestreId == null
+                ? jdbc.queryForObject(sql, Boolean.class)
+                : jdbc.queryForObject(sql, Boolean.class, trimestreId);
+        return Boolean.TRUE.equals(existe);
+    }
+
     private String sqlRanking(TipoRanking tipo, EscopoRanking escopo) {
         String presencas = escopo == EscopoRanking.GERAL
                 ? """
@@ -351,6 +418,9 @@ public class RankingRepository {
                 rs.getLong("presencas"),
                 rs.getBoolean("inativo"),
                 posicaoNula ? null : Math.toIntExact(posicao));
+    }
+
+    public record PontosGrupo(String grupo, int pontosAluno, BigDecimal mediaTurma) {
     }
 
     public record Periodo(UUID id, String rotulo, LocalDate dataInicio, LocalDate dataFim) {

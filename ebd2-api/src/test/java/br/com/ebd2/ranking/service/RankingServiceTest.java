@@ -23,6 +23,8 @@ import br.com.ebd2.ranking.repository.RankingRepository;
 import br.com.ebd2.ranking.repository.RankingRepository.AulaFrequencia;
 import br.com.ebd2.ranking.repository.RankingRepository.LinhaRanking;
 import br.com.ebd2.ranking.repository.RankingRepository.Periodo;
+import br.com.ebd2.ranking.repository.RankingRepository.PontosGrupo;
+import br.com.ebd2.sugestao.CriterioGrupo;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -121,6 +123,42 @@ class RankingServiceTest {
         assertTrue(resposta.elegibilidade().elegivel());
         assertFalse(resposta.elegibilidade().faltouSemJustificativaNasUltimas3());
         assertNull(resposta.elegibilidade().motivoInelegivel());
+    }
+
+    @Test
+    void desempenhoCompletoIncluiOsSeteGruposNoEscopoGeralSemPeriodo() {
+        prepararPeriodo();
+        when(repository.alunoExiste(alunoId)).thenReturn(true);
+        when(repository.listarRanking(
+                TipoRanking.DESEMPENHO, EscopoRanking.GERAL, trimestreId, hoje()))
+                .thenReturn(List.of(new LinhaRanking(alunoId, "aluno", null, null, 12, 4, false, 1)));
+        when(repository.buscarFrequenciaTrimestre(alunoId, trimestreId))
+                .thenReturn(Optional.of(new RankingRepository.FrequenciaTrimestre(
+                        4, 5, new BigDecimal("80.00"))));
+        when(repository.listarUltimasAulas(alunoId, trimestreId, hoje()))
+                .thenReturn(List.of(new AulaFrequencia(UUID.randomUUID(), hoje(), "P")));
+        when(repository.listarPontosPorGrupo(alunoId, null)).thenReturn(List.of(
+                new PontosGrupo("PRESENCA", 12, new BigDecimal("10.00")),
+                new PontosGrupo("BIBLIA", 6, new BigDecimal("8.00")),
+                new PontosGrupo("PERGUNTAS", 5, new BigDecimal("5.00")),
+                new PontosGrupo("INTERACAO", 4, new BigDecimal("6.00")),
+                new PontosGrupo("PONTUALIDADE", 3, new BigDecimal("3.00")),
+                new PontosGrupo("AULA_MINISTRADA", 7, new BigDecimal("9.00")),
+                new PontosGrupo("VISITANTES", 2, new BigDecimal("0.00"))));
+        when(repository.existeLancamentoNaEscala(null)).thenReturn(true);
+
+        var resposta = service.desempenho(alunoId, "GERAL");
+
+        assertNull(resposta.periodo());
+        assertEquals(7, resposta.criterios().size());
+        assertEquals(CriterioGrupo.PRESENCA, resposta.criterios().get(0).grupo());
+        assertEquals("ACIMA", resposta.criterios().get(0).situacao().name());
+        assertEquals("ABAIXO", resposta.criterios().get(1).situacao().name());
+        assertEquals(new BigDecimal("25.00"),
+                resposta.criterios().get(1).distanciaPct());
+        assertEquals(List.of(CriterioGrupo.PRESENCA),
+                resposta.pontosFortes());
+        assertFalse(resposta.acimaDaMediaEmTodos());
     }
 
     @Test

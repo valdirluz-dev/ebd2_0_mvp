@@ -1,5 +1,6 @@
 # Decisões
 
+- P13 calcula os 7 grupos pela view `vw_pontos_grupo_trimestre`, incluindo alunos ativos com zero na média da turma; empate da sugestão usa a ordem presença, bíblia, perguntas, interação, pontualidade, aula ministrada e visitantes.
 - B1 acessa por JDBC as tabelas `usuario`, `sessao` e `refresh_token` já existentes, sem criar ou alterar migrações.
 - B2 aceita apenas URLs HTTPS em `foto_caminho`; upload de imagem não faz parte desta fatia.
 - Posições de ranking no perfil público ficam nulas até a regra e o serviço de ranking serem implementados.

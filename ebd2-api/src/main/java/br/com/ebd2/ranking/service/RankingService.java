@@ -1,6 +1,7 @@
 package br.com.ebd2.ranking.service;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -20,6 +21,9 @@ import br.com.ebd2.ranking.repository.RankingRepository.FrequenciaTrimestre;
 import br.com.ebd2.ranking.repository.RankingRepository.LinhaRanking;
 import br.com.ebd2.ranking.repository.RankingRepository.Periodo;
 import br.com.ebd2.comum.parametro.ParametroService;
+import br.com.ebd2.sugestao.CasoSugestao;
+import br.com.ebd2.sugestao.CriterioGrupo;
+import br.com.ebd2.sugestao.repository.MensagemSugestaoRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -32,15 +36,22 @@ public class RankingService {
 
     private final RankingRepository repository;
     private final ParametroService parametros;
+    private final MensagemSugestaoRepository mensagensSugestao;
 
     public RankingService(RankingRepository repository) {
-        this(repository, null);
+        this(repository, null, null);
+    }
+
+    public RankingService(RankingRepository repository, ParametroService parametros) {
+        this(repository, parametros, null);
     }
 
     @Autowired
-    public RankingService(RankingRepository repository, ParametroService parametros) {
+    public RankingService(RankingRepository repository, ParametroService parametros,
+            MensagemSugestaoRepository mensagensSugestao) {
         this.repository = repository;
         this.parametros = parametros;
+        this.mensagensSugestao = mensagensSugestao;
     }
 
     @Transactional(readOnly = true)
@@ -74,19 +85,28 @@ public class RankingService {
         EscopoRanking escopoValido = escopo(escopo, EscopoRanking.TRIMESTRE_ATUAL);
         int frequenciaMinima = parametro("FREQUENCIA_MINIMA_PREMIO_PCT", 80);
         LocalDate hoje = LocalDate.now(FUSO_RECIFE);
-        Periodo periodo = trimestreAtual(hoje);
+        Periodo periodoAtual = repository.buscarTrimestreAtual(hoje).orElse(null);
+        if (escopoValido == EscopoRanking.TRIMESTRE_ATUAL && periodoAtual == null) {
+            throw erro(HttpStatus.CONFLICT, "SEM_PERIODO_PARA_DATA",
+                    "Não existe período para a data atual");
+        }
         if (!repository.alunoExiste(alunoId)) {
             throw erro(HttpStatus.NOT_FOUND, "NAO_ENCONTRADO", "Aluno não encontrado");
         }
 
+        UUID trimestreElegibilidade = periodoAtual == null ? null : periodoAtual.id();
         List<LinhaRanking> ranking = repository.listarRanking(
-                TipoRanking.DESEMPENHO, escopoValido, periodo.id(), hoje);
+                TipoRanking.DESEMPENHO, escopoValido, trimestreElegibilidade, hoje);
         LinhaRanking linha = ranking.stream()
                 .filter(item -> item.alunoId().equals(alunoId))
                 .findFirst().orElse(null);
-        FrequenciaTrimestre frequencia = repository.buscarFrequenciaTrimestre(alunoId, periodo.id())
+        FrequenciaTrimestre frequencia = trimestreElegibilidade == null
+                ? null
+                : repository.buscarFrequenciaTrimestre(alunoId, trimestreElegibilidade)
                 .orElse(null);
-        List<AulaFrequencia> aulas = repository.listarUltimasAulas(alunoId, periodo.id(), hoje);
+        List<AulaFrequencia> aulas = trimestreElegibilidade == null
+                ? List.of()
+                : repository.listarUltimasAulas(alunoId, trimestreElegibilidade, hoje);
         boolean semFrequencia = frequencia == null || frequencia.percentual() == null;
         BigDecimal percentual = semFrequencia ? null : frequencia.percentual();
         boolean faltaNasUltimasTres = aulas.stream().anyMatch(aula -> "F".equals(aula.situacao()));
@@ -99,9 +119,83 @@ public class RankingService {
                         ? "FREQUENCIA_BAIXA"
                 : faltaNasUltimasTres ? "FALTA_NAS_3_ULTIMAS" : null;
 
+        UUID trimestreCriterios = escopoValido == EscopoRanking.TRIMESTRE_ATUAL
+                ? trimestreElegibilidade : null;
+        List<RankingRepository.PontosGrupo> pontos = repository.listarPontosPorGrupo(
+                alunoId, trimestreCriterios);
+        boolean temLancamentos = repository.existeLancamentoNaEscala(trimestreCriterios);
+
+        List<DesempenhoResponse.CriterioDesempenho> criterios = new ArrayList<>();
+        List<CriterioGrupo> pontosFortes = new ArrayList<>();
+        List<CriterioGrupo> pontosAMelhorar = new ArrayList<>();
+        CriterioGrupo maiorDistancia = null;
+        BigDecimal maiorDistanciaValor = null;
+        for (RankingRepository.PontosGrupo ponto : pontos) {
+            CriterioGrupo grupo = CriterioGrupo.valueOf(ponto.grupo());
+            DesempenhoResponse.Situacao situacao;
+            BigDecimal distancia = null;
+            if (ponto.mediaTurma() == null
+                    || ponto.mediaTurma().compareTo(BigDecimal.ZERO) == 0) {
+                situacao = DesempenhoResponse.Situacao.IGNORADO;
+            } else if (BigDecimal.valueOf(ponto.pontosAluno())
+                    .compareTo(ponto.mediaTurma()) > 0) {
+                situacao = DesempenhoResponse.Situacao.ACIMA;
+                pontosFortes.add(grupo);
+            } else if (BigDecimal.valueOf(ponto.pontosAluno())
+                    .compareTo(ponto.mediaTurma()) < 0) {
+                situacao = DesempenhoResponse.Situacao.ABAIXO;
+                pontosAMelhorar.add(grupo);
+                distancia = ponto.mediaTurma().subtract(BigDecimal.valueOf(ponto.pontosAluno()))
+                        .divide(ponto.mediaTurma(), 2, RoundingMode.HALF_UP)
+                        .multiply(BigDecimal.valueOf(100))
+                        .setScale(2, RoundingMode.HALF_UP);
+                if (maiorDistanciaValor == null
+                        || distancia.compareTo(maiorDistanciaValor) > 0
+                        || (distancia.compareTo(maiorDistanciaValor) == 0
+                                && prioridadeGrupo(grupo) < prioridadeGrupo(maiorDistancia))) {
+                    maiorDistanciaValor = distancia;
+                    maiorDistancia = grupo;
+                }
+            } else {
+                situacao = DesempenhoResponse.Situacao.IGUAL;
+            }
+            criterios.add(new DesempenhoResponse.CriterioDesempenho(
+                    grupo,
+                    ponto.pontosAluno(),
+                    ponto.mediaTurma(),
+                    situacao,
+                    distancia));
+        }
+
+        boolean acimaDaMediaEmTodos = temLancamentos
+                && criterios.size() == 7
+                && criterios.stream()
+                        .allMatch(item -> item.situacao() == DesempenhoResponse.Situacao.ACIMA);
+
+        DesempenhoResponse.Sugestao sugestao = null;
+        if (mensagensSugestao != null) {
+            if (acimaDaMediaEmTodos) {
+                String texto = mensagensSugestao.buscarTextoAtivoAleatorio(
+                        CasoSugestao.ACIMA_MEDIA, null).orElse(null);
+                if (texto != null) {
+                    sugestao = new DesempenhoResponse.Sugestao(
+                            CasoSugestao.ACIMA_MEDIA, null, texto);
+                }
+            } else if (maiorDistancia != null) {
+                String texto = mensagensSugestao.buscarTextoAtivoAleatorio(
+                        CasoSugestao.ABAIXO_MEDIA, maiorDistancia).orElse(null);
+                if (texto != null) {
+                    sugestao = new DesempenhoResponse.Sugestao(
+                            CasoSugestao.ABAIXO_MEDIA, maiorDistancia, texto);
+                }
+            }
+        }
+
         return new DesempenhoResponse(
                 escopoValido,
-                new DesempenhoResponse.Periodo(periodo.id(), periodo.rotulo()),
+                escopoValido == EscopoRanking.GERAL || periodoAtual == null
+                        ? null
+                        : new DesempenhoResponse.Periodo(periodoAtual.id(), periodoAtual.rotulo()),
                 linha == null ? 0 : linha.valor(),
                 linha == null ? null : linha.posicao(),
                 new DesempenhoResponse.Frequencia(
@@ -117,7 +211,12 @@ public class RankingService {
                                 .toList(),
                         faltaNasUltimasTres,
                         elegivel,
-                        motivo));
+                        motivo),
+                criterios,
+                pontosFortes,
+                pontosAMelhorar,
+                acimaDaMediaEmTodos,
+                sugestao);
     }
 
     @Transactional(readOnly = true)
@@ -216,6 +315,21 @@ public class RankingService {
                 .map(LinhaRanking::posicao)
                 .findFirst()
                 .orElse(null);
+    }
+
+    private static int prioridadeGrupo(CriterioGrupo grupo) {
+        if (grupo == null) {
+            return Integer.MAX_VALUE;
+        }
+        return switch (grupo) {
+            case PRESENCA -> 0;
+            case BIBLIA -> 1;
+            case PERGUNTAS -> 2;
+            case INTERACAO -> 3;
+            case PONTUALIDADE -> 4;
+            case AULA_MINISTRADA -> 5;
+            case VISITANTES -> 6;
+        };
     }
 
     private Periodo trimestreAtual(LocalDate hoje) {

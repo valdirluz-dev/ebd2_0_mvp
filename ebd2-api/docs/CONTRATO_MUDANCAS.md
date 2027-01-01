@@ -1,5 +1,6 @@
 # Mudanças no contrato
 
+- P13: `GET /api/v1/alunos/{alunoId}/desempenho` preserva os campos existentes e acrescenta `criterios`, `pontosFortes`, `pontosAMelhorar`, `acimaDaMediaEmTodos` e `sugestao`; no escopo `GERAL`, `periodo` é `null` e a elegibilidade continua usando o trimestre atual.
 - P05: `POST /api/v1/pedidos` (ALUNO) recebe `{itens:[{produtoId, quantidade}]}` e responde `201` com `{pedidos, saldoApos}`. Carrinhos mistos devolvem um pedido físico (`FEITO`) e outro digital (`CONCLUIDO`); pedidos pagos debitam no trimestre atual e pedidos físicos notificam o professor.
 
 - B8: `409 JUSTIFICATIVA_JA_PENDENTE` ao tentar criar uma segunda justificativa pendente para a mesma falta. A tentativa de reenvio após três rejeições continua retornando `409 JUSTIFICATIVA_LIMITE_REJEICOES`.

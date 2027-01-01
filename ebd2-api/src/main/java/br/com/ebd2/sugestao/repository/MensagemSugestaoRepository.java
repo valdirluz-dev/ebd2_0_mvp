@@ -58,6 +58,19 @@ public class MensagemSugestaoRepository {
                 id, request.texto(), request.caso(), request.criterioGrupo(), request.ativa());
     }
 
+    public Optional<String> buscarTextoAtivoAleatorio(CasoSugestao caso, CriterioGrupo grupo) {
+        String chave = caso == CasoSugestao.ACIMA_MEDIA
+                ? "ACIMA_MEDIA"
+                : "ABAIXO_MEDIA:" + grupo.name();
+        return jdbc.query("""
+                select texto
+                  from mensagem_sugestao
+                 where chave_combinacao = ? and ativa = true
+                 order by random()
+                 limit 1
+                """, (rs, rowNum) -> rs.getString("texto"), chave).stream().findFirst();
+    }
+
     public Optional<MensagemSugestaoResponse> atualizar(UUID id, MensagemSugestaoRequest request) {
         int atualizadas = jdbc.update("""
                 update mensagem_sugestao
