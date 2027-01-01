@@ -136,12 +136,41 @@ public class FrequenciaRepository {
     }
 
     public List<CriterioResponse> listarCriterios() {
+        return listarCriterios(false);
+    }
+
+    public List<CriterioResponse> listarCriterios(boolean incluirInativos) {
+        String filtro = incluirInativos ? "" : " where ativo = true";
         return jdbc.query("""
-                select id, codigo, nome, grupo, dracmas
+                select id, codigo, nome, grupo, dracmas, ativo
                   from criterio
-                 where ativo = true
+                %s
                  order by codigo
-                """, (rs, rowNum) -> mapearCriterio(rs));
+                """.formatted(filtro), (rs, rowNum) -> mapearCriterio(rs));
+    }
+
+    public Optional<CriterioEdicao> buscarCriterioParaEdicao(UUID id) {
+        return jdbc.query("""
+                select id, codigo, dracmas, ativo
+                  from criterio
+                 where id = ?
+                 for update
+                """, (rs, rowNum) -> new CriterioEdicao(
+                rs.getObject("id", UUID.class), rs.getString("codigo"),
+                rs.getInt("dracmas"), rs.getBoolean("ativo")), id).stream().findFirst();
+    }
+
+    public Optional<CriterioResponse> buscarCriterio(UUID id) {
+        return jdbc.query("""
+                select id, codigo, nome, grupo, dracmas, ativo
+                  from criterio
+                 where id = ?
+                """, (rs, rowNum) -> mapearCriterio(rs), id).stream().findFirst();
+    }
+
+    public void atualizarCriterio(UUID id, int dracmas, boolean ativo) {
+        jdbc.update("update criterio set dracmas = ?, ativo = ? where id = ?",
+                dracmas, ativo, id);
     }
 
     public Optional<Criterio> buscarCriterioAtivo(String codigo) {
@@ -216,18 +245,18 @@ public class FrequenciaRepository {
 
     public List<SaldoCriterio> listarCriteriosRevertidos(UUID aulaId, UUID alunoId) {
         return jdbc.query("""
-                select ld.criterio_id, c.dracmas as liquido
+                select ld.criterio_id, ld.valor as liquido
                   from lancamento_dracma ld
-                  join criterio c on c.id = ld.criterio_id
                  where ld.aula_id = ? and ld.aluno_id = ?
-                    and exists (
-                        select 1
-                          from lancamento_dracma criterio
-                         where criterio.aula_id = ld.aula_id
-                           and criterio.aluno_id = ld.aluno_id
-                           and criterio.criterio_id = ld.criterio_id
-                           and criterio.origem = 'CRITERIO'
-                    )
+                   and ld.origem = 'CRITERIO'
+                   and coalesce((
+                       select sum(l.valor)
+                         from lancamento_dracma l
+                        where l.aula_id = ld.aula_id
+                          and l.aluno_id = ld.aluno_id
+                          and l.criterio_id = ld.criterio_id
+                          and l.origem in ('CRITERIO', 'AJUSTE')
+                   ), 0) = 0
                    and exists (
                        select 1
                          from lancamento_dracma ajuste
@@ -238,11 +267,19 @@ public class FrequenciaRepository {
                           and ajuste.motivo = 'Presença alterada para F'
                           and ajuste.valor < 0
                    )
-                 group by ld.criterio_id, c.dracmas
-                having sum(ld.valor) = 0
                  order by ld.criterio_id
                 """, (rs, rowNum) -> new SaldoCriterio(
                 rs.getObject("criterio_id", UUID.class), rs.getLong("liquido")), aulaId, alunoId);
+    }
+
+    public Optional<Integer> buscarValorLancamentoOriginal(UUID aulaId, UUID alunoId, UUID criterioId) {
+        return jdbc.query("""
+                select valor
+                  from lancamento_dracma
+                 where aula_id = ? and aluno_id = ? and criterio_id = ?
+                   and origem = 'CRITERIO'
+                """, (rs, rowNum) -> rs.getInt("valor"),
+                aulaId, alunoId, criterioId).stream().findFirst();
     }
 
     public boolean existeCriterioLancado(UUID aulaId, UUID alunoId, UUID criterioId) {
@@ -336,7 +373,8 @@ public class FrequenciaRepository {
                 rs.getString("codigo"),
                 rs.getString("nome"),
                 rs.getString("grupo"),
-                rs.getInt("dracmas"));
+                rs.getInt("dracmas"),
+                rs.getBoolean("ativo"));
     }
 
     private static String rsString(ResultSet rs, String coluna) {
@@ -355,6 +393,9 @@ public class FrequenciaRepository {
     }
 
     public record Criterio(UUID id, String codigo, int dracmas) {
+    }
+
+    public record CriterioEdicao(UUID id, String codigo, int dracmas, boolean ativo) {
     }
 
     public record SaldoCriterio(UUID criterioId, long liquido) {

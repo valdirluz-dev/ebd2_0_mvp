@@ -17,10 +17,13 @@ import java.util.UUID;
 
 import br.com.ebd2.comum.web.ErroApiException;
 import br.com.ebd2.frequencia.dto.AtualizarFrequenciasRequest;
+import br.com.ebd2.frequencia.dto.AtualizarCriterioRequest;
 import br.com.ebd2.frequencia.dto.LancarCriteriosRequest;
+import br.com.ebd2.frequencia.dto.CriterioResponse;
 import br.com.ebd2.frequencia.repository.FrequenciaRepository;
 import br.com.ebd2.frequencia.repository.FrequenciaRepository.Aula;
 import br.com.ebd2.frequencia.repository.FrequenciaRepository.Criterio;
+import br.com.ebd2.frequencia.repository.FrequenciaRepository.CriterioEdicao;
 import br.com.ebd2.frequencia.repository.FrequenciaRepository.Frequencia;
 import br.com.ebd2.frequencia.repository.FrequenciaRepository.SaldoCriterio;
 import br.com.ebd2.notificacao.service.NotificacaoService;
@@ -204,5 +207,78 @@ class FrequenciaServiceTest {
                 "+2: dracmas atualizadas nesta aula", "DRACMAS", aulaId);
         verify(notificacoes, Mockito.times(2)).notificar(
                 any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void naoPermiteDesativarPresenca() {
+        UUID presencaId = UUID.randomUUID();
+        when(repository.buscarCriterioParaEdicao(presencaId))
+                .thenReturn(Optional.of(new CriterioEdicao(presencaId, "PRESENCA", 1, true)));
+
+        ErroApiException erro = assertThrows(ErroApiException.class,
+                () -> service.atualizarCriterio(presencaId,
+                        new AtualizarCriterioRequest(2, false)));
+
+        assertEquals("CRITERIO_OBRIGATORIO", erro.codigo());
+        verify(repository, never()).atualizarCriterio(any(), Mockito.anyInt(), Mockito.anyBoolean());
+    }
+
+    @Test
+    void atualizaCriterioERetornaValorAtualizado() {
+        UUID criterioId = UUID.randomUUID();
+        when(repository.buscarCriterioParaEdicao(criterioId))
+                .thenReturn(Optional.of(new CriterioEdicao(criterioId, "BIBLIA", 4, true)));
+        when(repository.buscarCriterio(criterioId))
+                .thenReturn(Optional.of(new CriterioResponse(
+                        criterioId, "BIBLIA", "Bíblia", "BIBLIA", 7, false)));
+
+        CriterioResponse resposta = service.atualizarCriterio(criterioId,
+                new AtualizarCriterioRequest(7, false));
+
+        assertEquals(7, resposta.dracmas());
+        verify(repository).atualizarCriterio(criterioId, 7, false);
+    }
+
+    @Test
+    void restabelecerPresencaDevolveValorOriginalDoLancamento() {
+        UUID presencaId = UUID.randomUUID();
+        when(repository.buscarFrequencia(aulaId, alunoId))
+                .thenReturn(Optional.of(new Frequencia(UUID.randomUUID(), "F")));
+        when(repository.buscarCriterioAtivo("PRESENCA"))
+                .thenReturn(Optional.of(new Criterio(presencaId, "PRESENCA", 5)));
+        when(repository.existePresencaLancada(aulaId, alunoId)).thenReturn(true);
+        when(repository.saldoCriterio(aulaId, alunoId, presencaId)).thenReturn(0L);
+        when(repository.buscarValorLancamentoOriginal(aulaId, alunoId, presencaId))
+                .thenReturn(Optional.of(1));
+
+        service.atualizarFrequencias(aulaId,
+                new AtualizarFrequenciasRequest(List.of(
+                        new AtualizarFrequenciasRequest.Item(alunoId, "P", false))));
+
+        verify(repository).inserirLancamento(alunoId, "AJUSTE", 1,
+                "Presença restabelecida", presencaId, aulaId, trimestreId);
+    }
+
+    @Test
+    void restabelecerCriterioDevolveValorOriginalDoLancamento() {
+        UUID presencaId = UUID.randomUUID();
+        UUID bibliaId = UUID.randomUUID();
+        when(repository.buscarFrequencia(aulaId, alunoId))
+                .thenReturn(Optional.of(new Frequencia(UUID.randomUUID(), "F")));
+        when(repository.buscarCriterioAtivo("PRESENCA"))
+                .thenReturn(Optional.of(new Criterio(presencaId, "PRESENCA", 5)));
+        when(repository.existePresencaLancada(aulaId, alunoId)).thenReturn(true);
+        when(repository.saldoCriterio(aulaId, alunoId, presencaId)).thenReturn(1L);
+        when(repository.buscarValorLancamentoOriginal(aulaId, alunoId, presencaId))
+                .thenReturn(Optional.of(1));
+        when(repository.listarCriteriosRevertidos(aulaId, alunoId))
+                .thenReturn(List.of(new SaldoCriterio(bibliaId, 4)));
+
+        service.atualizarFrequencias(aulaId,
+                new AtualizarFrequenciasRequest(List.of(
+                        new AtualizarFrequenciasRequest.Item(alunoId, "P", false))));
+
+        verify(repository).inserirLancamento(alunoId, "AJUSTE", 4,
+                "Critério restabelecido", bibliaId, aulaId, trimestreId);
     }
 }

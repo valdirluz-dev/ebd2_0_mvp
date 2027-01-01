@@ -34,6 +34,9 @@
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/comum/config/MateriaisDataSourceConfig.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/comum/config/OpenApiConfig.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/comum/controller/HealthController.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/comum/parametro/AtualizarParametroRequest.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/comum/parametro/ParametroController.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/comum/parametro/ParametroService.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/comum/security/AtorTransacaoAspect.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/comum/security/JwtAuthenticationFilter.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/comum/security/JwtService.java
@@ -45,6 +48,7 @@
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/comum/web/GlobalExceptionHandler.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/comum/web/RequestContextFilter.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/frequencia/controller/FrequenciaController.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/frequencia/dto/AtualizarCriterioRequest.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/frequencia/dto/AtualizarFrequenciasRequest.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/frequencia/dto/CriterioResponse.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/frequencia/dto/CriteriosAnterioresResponse.java
@@ -58,11 +62,23 @@
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/justificativa/dto/JustificativaResponse.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/justificativa/repository/JustificativaRepository.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/justificativa/service/JustificativaService.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/loja/controller/AcessoLojaController.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/loja/controller/PedidoAlunoController.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/loja/controller/PedidoController.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/loja/controller/ProdutoController.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/loja/dto/AcessoLojaResponse.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/loja/dto/AtualizarProdutoRequest.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/loja/dto/CompraResponse.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/loja/dto/ConsolidadoPedidosResponse.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/loja/dto/CriarPedidoRequest.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/loja/dto/CriarProdutoRequest.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/loja/dto/PedidoResponse.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/loja/dto/ProdutoResponse.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/loja/repository/LojaAcessoRepository.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/loja/repository/PedidoRepository.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/loja/repository/ProdutoRepository.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/loja/service/AcessoLojaService.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/loja/service/PedidoService.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/loja/service/ProdutoService.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/material/CategoriaMaterial.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/material/TipoConteudo.java
@@ -79,6 +95,7 @@
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/material/repository/MaterialRepository.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/material/service/MaterialService.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/notificacao/controller/NotificacaoController.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/notificacao/dto/EnviarMensagemRequest.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/notificacao/dto/NotificacaoContagemResponse.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/notificacao/dto/NotificacaoResponse.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/notificacao/repository/NotificacaoRepository.java
@@ -95,6 +112,7 @@
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/usuario/dto/AlunoResponse.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/usuario/dto/AtualizarAlunoRequest.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/usuario/dto/AtualizarAtivoRequest.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/usuario/dto/BackgroundResponse.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/usuario/dto/CriarAlunoRequest.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/usuario/dto/PaginaResponse.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/usuario/dto/PatchMeRequest.java

@@ -10,6 +10,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import br.com.ebd2.frequencia.dto.AtualizarFrequenciasRequest;
+import br.com.ebd2.frequencia.dto.AtualizarCriterioRequest;
 import br.com.ebd2.frequencia.dto.CriterioResponse;
 import br.com.ebd2.frequencia.dto.CriteriosAnterioresResponse;
 import br.com.ebd2.frequencia.dto.FrequenciaAulaResponse;
@@ -85,9 +86,11 @@ public class FrequenciaService {
                                 "O critério de presença não está configurado"));
                 if (repository.existePresencaLancada(aulaId, item.alunoId())) {
                     if (repository.saldoCriterio(aulaId, item.alunoId(), presenca.id()) <= 0) {
-                        repository.inserirLancamento(item.alunoId(), "AJUSTE", presenca.dracmas(),
+                        int valorOriginal = repository.buscarValorLancamentoOriginal(
+                                aulaId, item.alunoId(), presenca.id()).orElse(presenca.dracmas());
+                        repository.inserirLancamento(item.alunoId(), "AJUSTE", valorOriginal,
                                 "Presença restabelecida", presenca.id(), aulaId, aula.trimestreId());
-                        liquidoPorAluno.merge(item.alunoId(), (long) presenca.dracmas(), Long::sum);
+                        liquidoPorAluno.merge(item.alunoId(), (long) valorOriginal, Long::sum);
                     }
                 } else {
                     repository.inserirLancamento(item.alunoId(), "CRITERIO", presenca.dracmas(),
@@ -119,6 +122,31 @@ public class FrequenciaService {
     @Transactional(readOnly = true)
     public List<CriterioResponse> listarCriterios() {
         return repository.listarCriterios();
+    }
+
+    @Transactional(readOnly = true)
+    public List<CriterioResponse> listarCriterios(boolean incluirInativos) {
+        return repository.listarCriterios(incluirInativos);
+    }
+
+    @Transactional
+    public CriterioResponse atualizarCriterio(UUID id, AtualizarCriterioRequest request) {
+        if (request == null || request.dracmas() == null || request.dracmas() < 1) {
+            throw erro(HttpStatus.BAD_REQUEST, "VALIDACAO",
+                    "Os dracmas devem ser maior ou igual a 1");
+        }
+        FrequenciaRepository.CriterioEdicao criterio = repository.buscarCriterioParaEdicao(id)
+                .orElseThrow(() -> erro(HttpStatus.NOT_FOUND, "NAO_ENCONTRADO",
+                        "Critério não encontrado"));
+        boolean ativo = request.ativo() == null ? criterio.ativo() : request.ativo();
+        if ("PRESENCA".equals(criterio.codigo()) && !ativo) {
+            throw erro(HttpStatus.CONFLICT, "CRITERIO_OBRIGATORIO",
+                    "O critério de presença não pode ser desativado");
+        }
+        repository.atualizarCriterio(id, request.dracmas(), ativo);
+        return repository.buscarCriterio(id)
+                .orElseThrow(() -> erro(HttpStatus.NOT_FOUND, "NAO_ENCONTRADO",
+                        "Critério não encontrado"));
     }
 
     @Transactional

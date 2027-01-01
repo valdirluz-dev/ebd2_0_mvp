@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.UUID;
 
 import br.com.ebd2.frequencia.dto.AtualizarFrequenciasRequest;
+import br.com.ebd2.frequencia.dto.AtualizarCriterioRequest;
 import br.com.ebd2.frequencia.dto.CriterioResponse;
 import br.com.ebd2.frequencia.dto.CriteriosAnterioresResponse;
 import br.com.ebd2.frequencia.dto.FrequenciaAulaResponse;
@@ -61,10 +62,19 @@ public class FrequenciaController {
     }
 
     @GetMapping("/criterios")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("isAuthenticated() and (!#incluirInativos or hasRole('PROFESSOR'))")
     @SecurityRequirement(name = "bearerAuth")
-    public List<CriterioResponse> listarCriterios() {
-        return service.listarCriterios();
+    public List<CriterioResponse> listarCriterios(
+            @RequestParam(defaultValue = "false") boolean incluirInativos) {
+        return service.listarCriterios(incluirInativos);
+    }
+
+    @PutMapping("/criterios/{id}")
+    @PreAuthorize("hasRole('PROFESSOR')")
+    @SecurityRequirement(name = "bearerAuth")
+    public CriterioResponse atualizarCriterio(@PathVariable UUID id,
+            @Valid @RequestBody AtualizarCriterioRequest request) {
+        return service.atualizarCriterio(id, request);
     }
 
     @PostMapping("/aulas/{aulaId}/criterios")
