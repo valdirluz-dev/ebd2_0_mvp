@@ -29,6 +29,7 @@ import org.springframework.transaction.PlatformTransactionManager;
                 "br.com.ebd2.aniversario.repository",
                 "br.com.ebd2.notificacao.repository",
                 "br.com.ebd2.justificativa.repository",
+                "br.com.ebd2.estatisticas.repository",
                 "br.com.ebd2.sugestao.repository",
                 "br.com.ebd2.versiculo.repository"
         },
