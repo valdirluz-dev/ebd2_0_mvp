@@ -23,6 +23,20 @@ public class ParametroService {
             "VISITAS_PARA_DECISAO",
             "BADGE_ACIMA_MEDIA_AULAS_MIN",
             "LOGIN_BLOQUEIO_MINUTOS");
+    private static final Map<String, Integer> VALORES_PADRAO = Map.ofEntries(
+            Map.entry("DRACMAS_VISITANTE_CONVERTIDO", 8),
+            Map.entry("DRACMAS_VISITANTE_NAO_CONVERTIDO", 10),
+            Map.entry("VISITAS_PARA_DECISAO", 3),
+            Map.entry("LIMITE_EXTRAS_TOP3_TRIMESTRE", 20),
+            Map.entry("DRACMAS_ANIVERSARIO", 20),
+            Map.entry("DRACMAS_ANIVERSARIO_TOP3", 10),
+            Map.entry("FREQUENCIA_MINIMA_PREMIO_PCT", 80),
+            Map.entry("PRESENCA_MINIMA_ATIVO_PCT", 40),
+            Map.entry("LOGIN_TENTATIVAS_MAX", 5),
+            Map.entry("LOGIN_BLOQUEIO_MINUTOS", 30),
+            Map.entry("JUSTIFICATIVA_REJEICOES_MAX", 3),
+            Map.entry("SESSOES_ATIVAS_MAX", 5),
+            Map.entry("BADGE_ACIMA_MEDIA_AULAS_MIN", 3));
 
     private final JdbcTemplate jdbc;
 
@@ -35,9 +49,21 @@ public class ParametroService {
                 select valor from parametro where chave = ?
                 """, rs -> rs.next() ? rs.getInt("valor") : null, chave);
         if (valor == null) {
-            throw new IllegalStateException("Parâmetro obrigatório não cadastrado: " + chave);
+            Integer padrao = VALORES_PADRAO.get(chave);
+            if (padrao == null) {
+                throw new IllegalStateException("Parâmetro obrigatório não cadastrado: " + chave);
+            }
+            return padrao;
         }
         return valor;
+    }
+
+    public static int padrao(String chave) {
+        Integer padrao = VALORES_PADRAO.get(chave);
+        if (padrao == null) {
+            throw new IllegalStateException("Parâmetro sem padrão cadastrado: " + chave);
+        }
+        return padrao;
     }
 
     @Transactional(readOnly = true)

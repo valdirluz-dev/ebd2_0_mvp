@@ -22,14 +22,12 @@ public class AuthWriteService {
     private final SessaoRepository sessoes;
     private final UsuarioRepository usuarios;
     private final ParametroService parametros;
-    private final int sessoesAtivasPadrao;
 
     public AuthWriteService(SessaoRepository sessoes, UsuarioRepository usuarios,
             @Value("${SESSOES_ATIVAS_MAX:5}") int sessoesAtivasMax) {
         this.sessoes = sessoes;
         this.usuarios = usuarios;
         this.parametros = null;
-        this.sessoesAtivasPadrao = sessoesAtivasMax;
     }
 
     @Autowired
@@ -38,7 +36,6 @@ public class AuthWriteService {
         this.sessoes = sessoes;
         this.usuarios = usuarios;
         this.parametros = parametros;
-        this.sessoesAtivasPadrao = 5;
     }
 
     @Transactional
@@ -53,7 +50,8 @@ public class AuthWriteService {
         List<UUID> revogadas = new ArrayList<>();
         List<UUID> ativas = sessoes.sessoesAtivas(usuarioId);
         int sessoesAtivasMax = parametros == null
-                ? sessoesAtivasPadrao : parametros.obter("SESSOES_ATIVAS_MAX");
+                ? ParametroService.padrao("SESSOES_ATIVAS_MAX")
+                : parametros.obter("SESSOES_ATIVAS_MAX");
         while (ativas.size() >= sessoesAtivasMax) {
             UUID maisAntiga = ativas.removeFirst();
             sessoes.revogarSessao(maisAntiga, "LIMITE_SESSOES");

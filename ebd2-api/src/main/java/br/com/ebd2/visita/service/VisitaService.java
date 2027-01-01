@@ -106,8 +106,8 @@ public class VisitaService {
         int dracmas = 0;
         if (creditouDracmas) {
             dracmas = visitante.convertido()
-                    ? parametro("DRACMAS_VISITANTE_CONVERTIDO", 8)
-                    : parametro("DRACMAS_VISITANTE_NAO_CONVERTIDO", 10);
+                    ? parametro("DRACMAS_VISITANTE_CONVERTIDO")
+                    : parametro("DRACMAS_VISITANTE_NAO_CONVERTIDO");
             repository.inserirLancamento(request.alunoId(), "VISITANTE", dracmas, null,
                     true, aula.trimestreId(), decisaoId);
             String descricao = visitante.convertido()
@@ -120,7 +120,7 @@ public class VisitaService {
         int visitas = repository.contarVisitas(visitante.id(),
                 repository.buscarTrimestre(aula.trimestreId()).orElseThrow());
         String decisao = trimestreVisitante == null ? null : trimestreVisitante.decisao();
-        if (visitas >= parametro("VISITAS_PARA_DECISAO", 3) && decisao == null) {
+        if (visitas >= parametro("VISITAS_PARA_DECISAO") && decisao == null) {
             repository.marcarDecisaoPendente(decisaoId);
             decisao = "PENDENTE";
             UUID professorId = repository.buscarProfessorId()
@@ -204,7 +204,7 @@ public class VisitaService {
         if (repository.buscarSaldo(alunoId).isEmpty()) {
             throw naoEncontrado("Aluno");
         }
-        int limiteExtras = parametro("LIMITE_EXTRAS_TOP3_TRIMESTRE", 20);
+        int limiteExtras = parametro("LIMITE_EXTRAS_TOP3_TRIMESTRE");
         Periodo trimestre = trimestreAtual();
         if (trimestre == null) {
             boolean noTop3 = repository.estaNoTop3(alunoId);
@@ -283,7 +283,7 @@ public class VisitaService {
         if (!repository.estaNoTop3(alunoId)) {
             return;
         }
-        int limiteExtras = parametro("LIMITE_EXTRAS_TOP3_TRIMESTRE", 20);
+        int limiteExtras = parametro("LIMITE_EXTRAS_TOP3_TRIMESTRE");
         int concedidos = repository.extrasConcedidos(alunoId, trimestre.id());
         int restantes = Math.max(0, limiteExtras - concedidos);
         if (valor > restantes) {
@@ -294,8 +294,8 @@ public class VisitaService {
         }
     }
 
-    private int parametro(String chave, int padrao) {
-        return parametros == null ? padrao : parametros.obter(chave);
+    private int parametro(String chave) {
+        return parametros == null ? ParametroService.padrao(chave) : parametros.obter(chave);
     }
 
     private Periodo trimestreAtualObrigatorio() {

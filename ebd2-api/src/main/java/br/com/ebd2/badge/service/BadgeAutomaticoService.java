@@ -28,7 +28,7 @@ public class BadgeAutomaticoService {
     public void avaliarAcimaDaMedia(UUID alunoId) {
         var desempenho = ranking.desempenho(alunoId, "TRIMESTRE_ATUAL");
         int aulasMinimas = parametros == null
-                ? 3
+                ? ParametroService.padrao("BADGE_ACIMA_MEDIA_AULAS_MIN")
                 : parametros.obter("BADGE_ACIMA_MEDIA_AULAS_MIN");
         if (desempenho.acimaDaMediaEmTodos()
                 && desempenho.frequencia().presencas() >= aulasMinimas) {

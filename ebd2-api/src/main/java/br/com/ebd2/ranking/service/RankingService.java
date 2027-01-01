@@ -89,7 +89,7 @@ public class RankingService {
     @Transactional(readOnly = true)
     public DesempenhoResponse desempenho(UUID alunoId, String escopo) {
         EscopoRanking escopoValido = escopo(escopo, EscopoRanking.TRIMESTRE_ATUAL);
-        int frequenciaMinima = parametro("FREQUENCIA_MINIMA_PREMIO_PCT", 80);
+        int frequenciaMinima = parametro("FREQUENCIA_MINIMA_PREMIO_PCT");
         LocalDate hoje = LocalDate.now(FUSO_RECIFE);
         Periodo periodoAtual = repository.buscarTrimestreAtual(hoje).orElse(null);
         if (escopoValido == EscopoRanking.TRIMESTRE_ATUAL && periodoAtual == null) {
@@ -263,7 +263,7 @@ public class RankingService {
 
     private List<ResultadoTrimestralResponse> calcularResultado(UUID periodoId) {
         LocalDate hoje = LocalDate.now(FUSO_RECIFE);
-        int frequenciaMinima = parametro("FREQUENCIA_MINIMA_PREMIO_PCT", 80);
+        int frequenciaMinima = parametro("FREQUENCIA_MINIMA_PREMIO_PCT");
         var faltasNasUltimasTres = repository.listarAlunosComFaltaNasUltimasTres(periodoId, hoje);
         int premiados = 0;
         var resultado = new ArrayList<ResultadoTrimestralResponse>();
@@ -383,8 +383,8 @@ public class RankingService {
         }
     }
 
-    private int parametro(String chave, int padrao) {
-        return parametros == null ? padrao : parametros.obter(chave);
+    private int parametro(String chave) {
+        return parametros == null ? ParametroService.padrao(chave) : parametros.obter(chave);
     }
 
     private static ErroApiException erro(HttpStatus status, String codigo, String mensagem) {

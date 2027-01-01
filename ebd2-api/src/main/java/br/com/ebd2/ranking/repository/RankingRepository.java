@@ -12,15 +12,24 @@ import java.util.UUID;
 import br.com.ebd2.ranking.EscopoRanking;
 import br.com.ebd2.ranking.TipoRanking;
 import br.com.ebd2.ranking.dto.ResultadoTrimestralResponse;
+import br.com.ebd2.comum.parametro.ParametroService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 @Repository
 public class RankingRepository {
     private final JdbcTemplate jdbc;
+    private final ParametroService parametros;
 
     public RankingRepository(JdbcTemplate jdbc) {
+        this(jdbc, null);
+    }
+
+    @Autowired
+    public RankingRepository(JdbcTemplate jdbc, ParametroService parametros) {
         this.jdbc = jdbc;
+        this.parametros = parametros;
     }
 
     public Optional<Periodo> buscarTrimestreAtual(LocalDate hoje) {
@@ -250,10 +259,9 @@ public class RankingRepository {
     public List<LinhaRanking> listarRanking(
             TipoRanking tipo, EscopoRanking escopo, UUID trimestreId, LocalDate hoje) {
         String sql = sqlRanking(tipo, escopo);
-        Integer presencaMinima = jdbc.queryForObject(
-                "select valor from parametro where chave = 'PRESENCA_MINIMA_ATIVO_PCT'",
-                Integer.class);
-        int limiteInatividade = presencaMinima == null ? 40 : presencaMinima;
+        int limiteInatividade = parametros == null
+                ? ParametroService.padrao("PRESENCA_MINIMA_ATIVO_PCT")
+                : parametros.obter("PRESENCA_MINIMA_ATIVO_PCT");
         Object[] parametros = escopo == EscopoRanking.GERAL
                 ? new Object[]{hoje, limiteInatividade}
                 : new Object[]{hoje, trimestreId, trimestreId, limiteInatividade};

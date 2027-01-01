@@ -47,8 +47,6 @@ public class AuthService {
     private final SecureRandom secureRandom = new SecureRandom();
     private final String hashFicticio;
     private final ParametroService parametros;
-    private final int tentativasPadrao;
-    private final int bloqueioPadrao;
 
     public AuthService(UsuarioRepository usuarios, SessaoRepository sessoes, AuthWriteService writes,
             JwtService jwtService, RevokedSessionRegistry revokedSessions,
@@ -60,8 +58,6 @@ public class AuthService {
         this.jwtService = jwtService;
         this.revokedSessions = revokedSessions;
         this.parametros = null;
-        this.tentativasPadrao = tentativasMax;
-        this.bloqueioPadrao = bloqueioMinutos;
         this.hashFicticio = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
@@ -75,8 +71,6 @@ public class AuthService {
         this.jwtService = jwtService;
         this.revokedSessions = revokedSessions;
         this.parametros = parametros;
-        this.tentativasPadrao = 5;
-        this.bloqueioPadrao = 30;
         this.hashFicticio = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
@@ -92,8 +86,8 @@ public class AuthService {
         boolean senhaCorreta = passwordEncoder.matches(request.senha(), usuario.senhaHash());
         if (!senhaCorreta || !usuario.ativo()) {
             UsuarioPrincipal ator = principalPara(usuario, null);
-            int tentativasMax = parametro("LOGIN_TENTATIVAS_MAX", tentativasPadrao);
-            int bloqueioMinutos = parametro("LOGIN_BLOQUEIO_MINUTOS", bloqueioPadrao);
+            int tentativasMax = parametro("LOGIN_TENTATIVAS_MAX");
+            int bloqueioMinutos = parametro("LOGIN_BLOQUEIO_MINUTOS");
             UsuarioLogado.executarComo(ator,
                     () -> writes.registrarFalhaLogin(usuario.id(), tentativasMax, bloqueioMinutos));
             Usuario atual = usuarios.buscarPorId(usuario.id()).orElse(usuario);
@@ -229,8 +223,8 @@ public class AuthService {
         }
     }
 
-    private int parametro(String chave, int padrao) {
-        return parametros == null ? padrao : parametros.obter(chave);
+    private int parametro(String chave) {
+        return parametros == null ? ParametroService.padrao(chave) : parametros.obter(chave);
     }
 
     private record TokenOpaco(String valor) {
