@@ -59,6 +59,10 @@ class MateriaisDataSourceConfigTest {
         assertQualifier("materiaisJdbcTemplate", "materiaisDataSource");
         assertQualifier("principalFlyway", "principalDataSource");
         assertQualifier("materiaisFlyway", "materiaisDataSource");
+        assertEquals("principalFlyway", MateriaisDataSourceConfig.class
+                .getMethod("materiaisFlyway", DataSource.class)
+                .getAnnotation(DependsOn.class)
+                .value()[0]);
     }
 
     @Test

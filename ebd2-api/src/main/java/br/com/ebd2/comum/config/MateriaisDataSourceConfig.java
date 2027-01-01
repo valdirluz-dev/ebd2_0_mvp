@@ -63,6 +63,7 @@ public class MateriaisDataSourceConfig {
     }
 
     @Bean
+    @DependsOn("principalFlyway")
     public Flyway materiaisFlyway(
             @Qualifier("materiaisDataSource") DataSource dataSource) {
         Flyway flyway = criarMateriaisFlyway(dataSource);

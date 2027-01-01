@@ -29,6 +29,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import javax.imageio.ImageIO;
+import jakarta.persistence.EntityManagerFactory;
 
 import br.com.ebd2.Ebd2ApiApplication;
 import br.com.ebd2.comum.parametro.ParametroService;
@@ -43,6 +44,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.orm.jpa.EntityManagerFactoryInfo;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -121,6 +123,18 @@ class B10TestcontainersTest {
     @Autowired
     private PlatformTransactionManager transactionManager;
 
+    @Autowired
+    @Qualifier("materiaisTransactionManager")
+    private PlatformTransactionManager materiaisTransactionManager;
+
+    @Autowired
+    @Qualifier("principalEntityManagerFactory")
+    private EntityManagerFactory principalEntityManagerFactory;
+
+    @Autowired
+    @Qualifier("materiaisEntityManagerFactory")
+    private EntityManagerFactory materiaisEntityManagerFactory;
+
     private String professorPassword = PROFESSOR_TEMP_PASSWORD;
     private String professorToken;
     private UUID trimestreId;
@@ -135,6 +149,16 @@ class B10TestcontainersTest {
                 Boolean.class));
         assertFalse(jdbc.getDataSource() == materiaisJdbc.getDataSource());
         assertEquals(2, materiaisDataSource.getMaximumPoolSize());
+    }
+
+    @Test
+    void entityManagersETransacoesFicamIsoladosPorBanco() {
+        assertNotEquals(principalEntityManagerFactory, materiaisEntityManagerFactory);
+        assertNotEquals(transactionManager, materiaisTransactionManager);
+        assertEquals(jdbc.getDataSource(),
+                ((EntityManagerFactoryInfo) principalEntityManagerFactory).getDataSource());
+        assertEquals(materiaisJdbc.getDataSource(),
+                ((EntityManagerFactoryInfo) materiaisEntityManagerFactory).getDataSource());
     }
 
     @Test

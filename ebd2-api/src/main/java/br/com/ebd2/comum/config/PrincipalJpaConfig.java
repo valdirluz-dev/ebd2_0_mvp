@@ -1,0 +1,53 @@
+package br.com.ebd2.comum.config;
+
+import java.util.Map;
+
+import jakarta.persistence.EntityManagerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.jpa.EntityManagerFactoryBuilder;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.DependsOn;
+import org.springframework.context.annotation.Primary;
+import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
+import org.springframework.orm.jpa.JpaTransactionManager;
+import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
+import org.springframework.transaction.PlatformTransactionManager;
+
+@Configuration
+@EnableJpaRepositories(
+        basePackages = {
+                "br.com.ebd2.comum.parametro",
+                "br.com.ebd2.notificacao.repository",
+                "br.com.ebd2.sugestao.repository",
+                "br.com.ebd2.versiculo.repository"
+        },
+        entityManagerFactoryRef = "principalEntityManagerFactory",
+        transactionManagerRef = "principalTransactionManager")
+public class PrincipalJpaConfig {
+
+    @Primary
+    @Bean("principalEntityManagerFactory")
+    @DependsOn({"principalFlyway", "materiaisFlyway"})
+    public LocalContainerEntityManagerFactoryBean principalEntityManagerFactory(
+            EntityManagerFactoryBuilder builder,
+            @Qualifier("principalDataSource") javax.sql.DataSource dataSource) {
+        return builder
+                .dataSource(dataSource)
+                .packages(
+                        "br.com.ebd2.comum.parametro",
+                        "br.com.ebd2.notificacao.domain",
+                        "br.com.ebd2.sugestao.domain",
+                        "br.com.ebd2.versiculo.domain")
+                .persistenceUnit("principal")
+                .properties(Map.of("hibernate.hbm2ddl.auto", "validate"))
+                .build();
+    }
+
+    @Primary
+    @Bean("principalTransactionManager")
+    public PlatformTransactionManager principalTransactionManager(
+            @Qualifier("principalEntityManagerFactory") EntityManagerFactory entityManagerFactory) {
+        return new JpaTransactionManager(entityManagerFactory);
+    }
+}
