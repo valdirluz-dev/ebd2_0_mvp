@@ -993,6 +993,41 @@ class B10TestcontainersTest {
     }
 
     @Test
+    void resgatesConcorrentesDeAniversarioGeramUmCreditoSo() throws Exception {
+        UUID aluno = criarAluno();
+        String alunoToken = autenticarAluno(aluno, STUDENT_TEMP_PASSWORD);
+        CountDownLatch inicio = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<ApiStatus> primeiro = executor.submit(() ->
+                    resgatarAniversarioConcorrente(inicio, alunoToken));
+            Future<ApiStatus> segundo = executor.submit(() ->
+                    resgatarAniversarioConcorrente(inicio, alunoToken));
+            inicio.countDown();
+
+            List<ApiStatus> respostas = List.of(
+                    primeiro.get(30, TimeUnit.SECONDS), segundo.get(30, TimeUnit.SECONDS));
+            assertTrue(respostas.stream().allMatch(resposta -> resposta.status() == 200));
+            List<JsonNode> corpos = new java.util.ArrayList<>();
+            for (ApiStatus resposta : respostas) {
+                corpos.add(json.readTree(resposta.body()));
+            }
+            assertEquals(1, corpos.stream().filter(corpo -> corpo.get("resgatou").asBoolean()).count());
+            assertEquals(1, corpos.stream().filter(corpo -> !corpo.get("resgatou").asBoolean()).count());
+            assertEquals(1, jdbc.queryForObject("""
+                    select count(*) from lancamento_dracma
+                     where aluno_id = ? and origem = 'ANIVERSARIO'
+                    """, Integer.class, aluno));
+            assertEquals(1, jdbc.queryForObject("""
+                    select count(*) from notificacao
+                     where destinatario_id = ? and titulo = 'Presente de aniversário'
+                    """, Integer.class, aluno));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
     void notificacaoObrigatoriaParticipaDaTransacaoDoEvento() throws Exception {
         UUID aluno = criarAluno();
         UUID referencia = UUID.randomUUID();
@@ -1480,6 +1515,14 @@ class B10TestcontainersTest {
         inicio.await();
         var response = api("POST", "/api/v1/justificativas/" + justificativaId + "/" + decisao,
                 null, professorToken).andReturn().getResponse();
+        return new ApiStatus(response.getStatus(), response.getContentAsString());
+    }
+
+    private ApiStatus resgatarAniversarioConcorrente(CountDownLatch inicio, String token)
+            throws Exception {
+        inicio.await();
+        var response = api("POST", "/api/v1/aniversario/resgatar", null, token)
+                .andReturn().getResponse();
         return new ApiStatus(response.getStatus(), response.getContentAsString());
     }
 

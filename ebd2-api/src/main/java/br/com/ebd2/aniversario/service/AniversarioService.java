@@ -69,7 +69,7 @@ public class AniversarioService {
             return NAO_RESGATOU;
         }
 
-        int valor = repository.estaNoTop3(alunoId)
+        int valor = repository.estaNoTop3(aluno)
                 ? parametros.obter("DRACMAS_ANIVERSARIO_TOP3")
                 : parametros.obter("DRACMAS_ANIVERSARIO");
         UUID lancamentoId;

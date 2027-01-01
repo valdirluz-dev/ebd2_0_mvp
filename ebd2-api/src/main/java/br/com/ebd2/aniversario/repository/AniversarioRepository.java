@@ -4,86 +4,69 @@ import java.time.LocalDate;
 import java.util.Optional;
 import java.util.UUID;
 
+import br.com.ebd2.aniversario.domain.LancamentoAniversario;
 import br.com.ebd2.aniversario.dto.AniversarioResponse.VersiculoAniversario;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 @Repository
 public class AniversarioRepository {
 
-    private final JdbcTemplate jdbc;
+    private static final String ALUNO = "ALUNO";
+    private static final String ANIVERSARIO = "ANIVERSARIO";
 
-    public AniversarioRepository(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    private final AlunoAniversarioJpaRepository alunos;
+    private final PeriodoAniversarioJpaRepository periodos;
+    private final LancamentoAniversarioJpaRepository lancamentos;
+    private final VersiculoAleatorioJpaRepository versiculos;
+
+    public AniversarioRepository(AlunoAniversarioJpaRepository alunos,
+            PeriodoAniversarioJpaRepository periodos,
+            LancamentoAniversarioJpaRepository lancamentos,
+            VersiculoAleatorioJpaRepository versiculos) {
+        this.alunos = alunos;
+        this.periodos = periodos;
+        this.lancamentos = lancamentos;
+        this.versiculos = versiculos;
     }
 
     public Optional<AlunoAniversario> bloquearAluno(UUID alunoId) {
-        return jdbc.query("""
-                select id, data_nascimento, ativo
-                  from usuario
-                 where id = ? and perfil = 'ALUNO'
-                 for update
-                """, (rs, rowNum) -> new AlunoAniversario(
-                rs.getObject("id", UUID.class),
-                rs.getDate("data_nascimento") == null
-                        ? null : rs.getDate("data_nascimento").toLocalDate(),
-                rs.getBoolean("ativo")), alunoId).stream().findFirst();
+        return alunos.findAlunoForUpdate(alunoId)
+                .map(aluno -> new AlunoAniversario(
+                        aluno.getId(), aluno.getDataNascimento(), aluno.isAtivo(),
+                        aluno.getSaldoDracmas()));
     }
 
     public Optional<PeriodoAniversario> buscarTrimestre(LocalDate hoje) {
-        return jdbc.query("""
-                select id, encerrado_em
-                  from periodo
-                 where tipo = 'TRIMESTRE' and ? between data_inicio and data_fim
-                """, (rs, rowNum) -> new PeriodoAniversario(
-                rs.getObject("id", UUID.class),
-                rs.getTimestamp("encerrado_em") != null), hoje).stream().findFirst();
+        return periodos
+                .findFirstByTipoAndDataInicioLessThanEqualAndDataFimGreaterThanEqual(
+                        "TRIMESTRE", hoje, hoje)
+                .map(periodo -> new PeriodoAniversario(periodo.getId(), periodo.isEncerrado()));
     }
 
     public boolean jaResgatou(UUID alunoId, int ano) {
-        Boolean existe = jdbc.queryForObject("""
-                select exists (
-                    select 1 from lancamento_dracma
-                     where aluno_id = ? and origem = 'ANIVERSARIO'
-                       and ano_aniversario = ?
-                )
-                """, Boolean.class, alunoId, ano);
-        return Boolean.TRUE.equals(existe);
+        return lancamentos.existsByAlunoIdAndOrigemAndAnoAniversario(
+                alunoId, ANIVERSARIO, (short) ano);
     }
 
-    public boolean estaNoTop3(UUID alunoId) {
-        Boolean existe = jdbc.queryForObject("""
-                with ranking as (
-                    select id, rank() over (order by saldo_dracmas desc) as posicao
-                      from usuario
-                     where perfil = 'ALUNO' and ativo = true
-                )
-                select exists(select 1 from ranking where id = ? and posicao <= 3)
-                """, Boolean.class, alunoId);
-        return Boolean.TRUE.equals(existe);
+    public boolean estaNoTop3(AlunoAniversario aluno) {
+        return alunos.countByPerfilAndAtivoTrueAndSaldoDracmasGreaterThan(
+                ALUNO, aluno.saldoDracmas()) < 3;
     }
 
     public UUID inserirLancamento(UUID alunoId, UUID trimestreId, int ano, int valor) {
-        UUID lancamentoId = UUID.randomUUID();
-        jdbc.update("""
-                insert into lancamento_dracma
-                    (id, origem, valor, conta_pontos, motivo, ano_aniversario, aluno_id, trimestre_id)
-                values (?, 'ANIVERSARIO', ?, false, null, ?, ?, ?)
-                """, lancamentoId, valor, ano, alunoId, trimestreId);
-        return lancamentoId;
+        LancamentoAniversario lancamento = new LancamentoAniversario(
+                UUID.randomUUID(), alunoId, trimestreId, ano, valor);
+        return lancamentos.saveAndFlush(lancamento).getId();
     }
 
     public Optional<VersiculoAniversario> versiculoAleatorio() {
-        return jdbc.query("""
-                select referencia, texto
-                  from versiculo
-                 order by random()
-                 limit 1
-                """, (rs, rowNum) -> new VersiculoAniversario(
-                rs.getString("referencia"), rs.getString("texto"))).stream().findFirst();
+        return versiculos.findRandomVerse()
+                .map(versiculo -> new VersiculoAniversario(
+                        versiculo.getReferencia(), versiculo.getTexto()));
     }
 
-    public record AlunoAniversario(UUID id, LocalDate nascimento, boolean ativo) {
+    public record AlunoAniversario(
+            UUID id, LocalDate nascimento, boolean ativo, int saldoDracmas) {
     }
 
     public record PeriodoAniversario(UUID id, boolean encerrado) {
