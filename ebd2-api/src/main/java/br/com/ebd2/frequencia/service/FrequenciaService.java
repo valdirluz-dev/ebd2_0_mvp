@@ -21,6 +21,8 @@ import br.com.ebd2.frequencia.repository.FrequenciaRepository.Aula;
 import br.com.ebd2.frequencia.repository.FrequenciaRepository.Criterio;
 import br.com.ebd2.frequencia.repository.FrequenciaRepository.Frequencia;
 import br.com.ebd2.comum.web.ErroApiException;
+import br.com.ebd2.comum.security.UsuarioLogado;
+import br.com.ebd2.comum.security.UsuarioPrincipal;
 import br.com.ebd2.badge.service.BadgeAutomaticoService;
 import br.com.ebd2.notificacao.service.NotificacaoService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -139,6 +141,9 @@ public class FrequenciaService {
 
     @Transactional(readOnly = true)
     public List<CriterioResponse> listarCriterios(boolean incluirInativos) {
+        if (incluirInativos && !professorAtual()) {
+            throw erro(HttpStatus.FORBIDDEN, "SEM_PERMISSAO", "Acesso não permitido");
+        }
         return repository.listarCriterios(incluirInativos);
     }
 
@@ -329,5 +334,10 @@ public class FrequenciaService {
 
     private ErroApiException erro(HttpStatus status, String codigo, String mensagem) {
         return new ErroApiException(status, codigo, mensagem);
+    }
+
+    private boolean professorAtual() {
+        UsuarioPrincipal usuario = UsuarioLogado.usuarioAtual();
+        return usuario != null && "PROFESSOR".equals(usuario.perfil());
     }
 }

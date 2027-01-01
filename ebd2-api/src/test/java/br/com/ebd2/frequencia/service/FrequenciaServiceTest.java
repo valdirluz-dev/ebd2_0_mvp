@@ -16,6 +16,8 @@ import java.util.Set;
 import java.util.UUID;
 
 import br.com.ebd2.comum.web.ErroApiException;
+import br.com.ebd2.comum.security.UsuarioLogado;
+import br.com.ebd2.comum.security.UsuarioPrincipal;
 import br.com.ebd2.frequencia.dto.AtualizarFrequenciasRequest;
 import br.com.ebd2.frequencia.dto.AtualizarCriterioRequest;
 import br.com.ebd2.frequencia.dto.LancarCriteriosRequest;
@@ -257,6 +259,30 @@ class FrequenciaServiceTest {
 
         assertEquals(7, resposta.dracmas());
         verify(repository).atualizarCriterio(criterioId, 7, false);
+    }
+
+    @Test
+    void alunoNaoPodeListarCriteriosInativos() {
+        UsuarioPrincipal aluno = new UsuarioPrincipal(UUID.randomUUID(), "aluno", "ALUNO",
+                UUID.randomUUID(), false);
+
+        ErroApiException erro = UsuarioLogado.executarComo(aluno,
+                () -> assertThrows(ErroApiException.class,
+                        () -> service.listarCriterios(true)));
+
+        assertEquals("SEM_PERMISSAO", erro.codigo());
+        verify(repository, never()).listarCriterios(true);
+    }
+
+    @Test
+    void professorPodeListarCriteriosInativos() {
+        UsuarioPrincipal professor = new UsuarioPrincipal(UUID.randomUUID(), "professor", "PROFESSOR",
+                UUID.randomUUID(), false);
+        when(repository.listarCriterios(true)).thenReturn(List.of());
+
+        UsuarioLogado.executarComo(professor, () -> service.listarCriterios(true));
+
+        verify(repository).listarCriterios(true);
     }
 
     @Test

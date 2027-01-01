@@ -62,7 +62,7 @@ public class FrequenciaController {
     }
 
     @GetMapping("/criterios")
-    @PreAuthorize("isAuthenticated() and (!#incluirInativos or hasRole('PROFESSOR'))")
+    @PreAuthorize("isAuthenticated() and (!#p0 or hasRole('PROFESSOR'))")
     @SecurityRequirement(name = "bearerAuth")
     public List<CriterioResponse> listarCriterios(
             @RequestParam(defaultValue = "false") boolean incluirInativos) {
