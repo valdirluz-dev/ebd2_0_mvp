@@ -18,6 +18,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 @EnableJpaRepositories(
         basePackages = {
                 "br.com.ebd2.comum.parametro",
+                "br.com.ebd2.auditoria.repository",
                 "br.com.ebd2.notificacao.repository",
                 "br.com.ebd2.sugestao.repository",
                 "br.com.ebd2.versiculo.repository"
@@ -36,6 +37,7 @@ public class PrincipalJpaConfig {
                 .dataSource(dataSource)
                 .packages(
                         "br.com.ebd2.comum.parametro",
+                        "br.com.ebd2.auditoria.domain",
                         "br.com.ebd2.notificacao.domain",
                         "br.com.ebd2.sugestao.domain",
                         "br.com.ebd2.versiculo.domain")
