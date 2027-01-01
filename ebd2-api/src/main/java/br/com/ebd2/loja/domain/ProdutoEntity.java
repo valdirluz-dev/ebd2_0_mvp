@@ -42,11 +42,51 @@ public class ProdutoEntity {
     protected ProdutoEntity() {
     }
 
+    public ProdutoEntity(UUID id, String nome, String descricao, String tipo,
+            Integer preco, String imagemUrl, boolean ativo) {
+        this.id = id;
+        this.nome = nome;
+        this.descricao = descricao;
+        this.tipo = tipo;
+        this.preco = preco;
+        this.imagemUrl = imagemUrl;
+        this.ativo = ativo;
+    }
+
     public UUID getId() {
         return id;
     }
 
+    public String getNome() {
+        return nome;
+    }
+
+    public String getDescricao() {
+        return descricao;
+    }
+
+    public String getTipo() {
+        return tipo;
+    }
+
+    public Integer getPreco() {
+        return preco;
+    }
+
     public String getImagemUrl() {
         return imagemUrl;
+    }
+
+    public boolean isAtivo() {
+        return ativo;
+    }
+
+    public void atualizar(String nome, String descricao, Integer preco,
+            String imagemUrl, boolean ativo) {
+        this.nome = nome;
+        this.descricao = descricao;
+        this.preco = preco;
+        this.imagemUrl = imagemUrl;
+        this.ativo = ativo;
     }
 }
