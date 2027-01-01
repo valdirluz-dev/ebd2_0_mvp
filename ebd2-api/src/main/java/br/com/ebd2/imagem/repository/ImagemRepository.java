@@ -1,24 +1,33 @@
 package br.com.ebd2.imagem.repository;
 
-import org.springframework.jdbc.core.JdbcTemplate;
+import br.com.ebd2.badge.repository.BadgeJpaRepository;
+import br.com.ebd2.loja.repository.ProdutoJpaRepository;
+import br.com.ebd2.material.repository.MaterialImagemReferenceJpaRepository;
+import br.com.ebd2.usuario.repository.UsuarioJpaRepository;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 @Repository
+@Transactional(readOnly = true)
 public class ImagemRepository {
 
-    private final JdbcTemplate jdbc;
+    private final UsuarioJpaRepository usuarios;
+    private final ProdutoJpaRepository produtos;
+    private final BadgeJpaRepository badges;
+    private final MaterialImagemReferenceJpaRepository materiais;
 
-    public ImagemRepository(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    public ImagemRepository(UsuarioJpaRepository usuarios, ProdutoJpaRepository produtos,
+            BadgeJpaRepository badges, MaterialImagemReferenceJpaRepository materiais) {
+        this.usuarios = usuarios;
+        this.produtos = produtos;
+        this.badges = badges;
+        this.materiais = materiais;
     }
 
     public boolean urlEmUso(String url) {
-        Boolean emUso = jdbc.queryForObject("""
-                select exists(select 1 from usuario where foto_caminho = ?)
-                    or exists(select 1 from produto where imagem_url = ?)
-                    or exists(select 1 from badge where imagem_caminho = ?)
-                    or exists(select 1 from material where preview_url = ?)
-                """, Boolean.class, url, url, url, url);
-        return Boolean.TRUE.equals(emUso);
+        return url != null && (usuarios.existsByFotoCaminho(url)
+                || produtos.existsByImagemUrl(url)
+                || badges.existsByImagemCaminho(url)
+                || materiais.existsByPreviewUrl(url));
     }
 }

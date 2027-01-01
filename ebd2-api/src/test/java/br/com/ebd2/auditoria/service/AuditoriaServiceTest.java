@@ -11,11 +11,12 @@ import br.com.ebd2.comum.web.ErroApiException;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.http.HttpStatus;
+import tools.jackson.databind.json.JsonMapper;
 
 class AuditoriaServiceTest {
 
     private final AuditoriaRepository repository = Mockito.mock(AuditoriaRepository.class);
-    private final AuditoriaService service = new AuditoriaService(repository);
+    private final AuditoriaService service = new AuditoriaService(repository, JsonMapper.builder().build());
 
     @Test
     void rejeitaIntervaloDeDatasInvertidoAntesDeConsultarRepositorio() {

@@ -1,97 +1,55 @@
 package br.com.ebd2.auditoria.repository;
 
-import java.sql.SQLException;
-import java.sql.Timestamp;
 import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.UUID;
 
-import br.com.ebd2.auditoria.dto.AuditoriaResponse;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.stereotype.Repository;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
+import br.com.ebd2.auditoria.domain.LogAuditoria;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
-@Repository
-public class AuditoriaRepository {
+public interface AuditoriaRepository extends JpaRepository<LogAuditoria, Long> {
 
-    private final JdbcTemplate jdbc;
-    private final JsonMapper jsonMapper;
+    @Query(value = """
+            select l.id, u.nome_usuario as nomeUsuario, l.acao, l.entidade, l.entidade_id as entidadeId,
+                   cast(l.dados_antes as text) as dadosAntes,
+                   cast(l.dados_depois as text) as dadosDepois,
+                   l.created_at as createdAt
+              from log_auditoria l
+              left join usuario u on u.id = l.ator_id
+             where (:de is null or l.created_at >= cast(:de as date))
+               and (:ate is null or l.created_at < cast(:ate as date) + interval '1 day')
+               and (:entidade is null or l.entidade = :entidade)
+             order by l.created_at desc, l.id desc
+            """,
+            countQuery = """
+                    select count(*)
+                      from log_auditoria l
+                     where (:de is null or l.created_at >= cast(:de as date))
+                       and (:ate is null or l.created_at < cast(:ate as date) + interval '1 day')
+                       and (:entidade is null or l.entidade = :entidade)
+                    """,
+            nativeQuery = true)
+    Page<AuditoriaLinha> listar(@Param("de") LocalDate de,
+            @Param("ate") LocalDate ate, @Param("entidade") String entidade, Pageable pageable);
 
-    public AuditoriaRepository(JdbcTemplate jdbc, JsonMapper jsonMapper) {
-        this.jdbc = jdbc;
-        this.jsonMapper = jsonMapper;
-    }
+    interface AuditoriaLinha {
+        long getId();
 
-    public long contar(LocalDate de, LocalDate ate, String entidade) {
-        Consulta consulta = consulta(de, ate, entidade);
-        Long total = jdbc.queryForObject("select count(*) from log_auditoria l " + consulta.where(),
-                Long.class, consulta.parametros().toArray());
-        return total == null ? 0 : total;
-    }
+        String getNomeUsuario();
 
-    public List<AuditoriaResponse> listar(
-            LocalDate de, LocalDate ate, String entidade, int limite, long deslocamento) {
-        Consulta consulta = consulta(de, ate, entidade);
-        var parametros = new ArrayList<>(consulta.parametros());
-        parametros.add(limite);
-        parametros.add(deslocamento);
-        return jdbc.query("""
-                select l.id, u.nome_usuario, l.acao, l.entidade, l.entidade_id,
-                       l.dados_antes, l.dados_depois, l.created_at
-                  from log_auditoria l
-                  left join usuario u on u.id = l.ator_id
-                %s
-                 order by l.created_at desc, l.id desc
-                 limit ? offset ?
-                """.formatted(consulta.where()), (rs, rowNum) -> new AuditoriaResponse(
-                rs.getLong("id"),
-                rs.getString("nome_usuario") == null
-                        ? null
-                        : new AuditoriaResponse.Ator(rs.getString("nome_usuario")),
-                rs.getString("acao"),
-                rs.getString("entidade"),
-                rs.getObject("entidade_id", UUID.class),
-                json(rs.getString("dados_antes")),
-                json(rs.getString("dados_depois")),
-                instante(rs.getTimestamp("created_at"))), parametros.toArray());
-    }
+        String getAcao();
 
-    private Consulta consulta(LocalDate de, LocalDate ate, String entidade) {
-        StringBuilder where = new StringBuilder("where true");
-        var parametros = new ArrayList<Object>();
-        if (de != null) {
-            where.append(" and l.created_at >= cast(? as date)");
-            parametros.add(de);
-        }
-        if (ate != null) {
-            where.append(" and l.created_at < cast(? as date) + interval '1 day'");
-            parametros.add(ate);
-        }
-        if (entidade != null && !entidade.isBlank()) {
-            where.append(" and l.entidade = ?");
-            parametros.add(entidade.strip());
-        }
-        return new Consulta(where.toString(), parametros);
-    }
+        String getEntidade();
 
-    private JsonNode json(String valor) throws SQLException {
-        if (valor == null) {
-            return null;
-        }
-        try {
-            return jsonMapper.readTree(valor);
-        } catch (JacksonException erro) {
-            throw new SQLException("Dados JSON inválidos no log de auditoria", erro);
-        }
-    }
+        UUID getEntidadeId();
 
-    private static java.time.Instant instante(Timestamp valor) {
-        return valor == null ? null : valor.toInstant();
-    }
+        String getDadosAntes();
 
-    private record Consulta(String where, List<Object> parametros) {
+        String getDadosDepois();
+
+        java.time.Instant getCreatedAt();
     }
 }

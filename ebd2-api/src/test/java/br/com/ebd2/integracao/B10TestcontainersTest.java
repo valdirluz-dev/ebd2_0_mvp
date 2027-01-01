@@ -29,8 +29,12 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import javax.imageio.ImageIO;
+import jakarta.persistence.EntityManagerFactory;
 
 import br.com.ebd2.Ebd2ApiApplication;
+import br.com.ebd2.acesso.service.AuthWriteService;
+import br.com.ebd2.badge.repository.BadgeRepository;
+import br.com.ebd2.comum.parametro.ParametroService;
 import br.com.ebd2.notificacao.service.NotificacaoService;
 import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.BeforeEach;
@@ -38,10 +42,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.orm.jpa.EntityManagerFactoryInfo;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -59,10 +68,26 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(classes = Ebd2ApiApplication.class)
+@Import(B10TestcontainersTest.TestJdbcTemplateConfig.class)
 @AutoConfigureMockMvc
 @Testcontainers
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class B10TestcontainersTest {
+
+    @TestConfiguration
+    static class TestJdbcTemplateConfig {
+
+        @Bean("jdbcTemplate")
+        @Primary
+        JdbcTemplate principalJdbcTemplate(@Qualifier("principalDataSource") javax.sql.DataSource dataSource) {
+            return new JdbcTemplate(dataSource);
+        }
+
+        @Bean("materiaisJdbcTemplate")
+        JdbcTemplate materiaisJdbcTemplate(@Qualifier("materiaisDataSource") javax.sql.DataSource dataSource) {
+            return new JdbcTemplate(dataSource);
+        }
+    }
 
     private static final String PROFESSOR = "professor-b10";
     private static final String PROFESSOR_TEMP_PASSWORD = "SenhaTempB10!2026";
@@ -115,7 +140,28 @@ class B10TestcontainersTest {
     private NotificacaoService notificacoes;
 
     @Autowired
+    private ParametroService parametros;
+
+    @Autowired
+    private AuthWriteService authWrites;
+
+    @Autowired
+    private BadgeRepository badges;
+
+    @Autowired
     private PlatformTransactionManager transactionManager;
+
+    @Autowired
+    @Qualifier("materiaisTransactionManager")
+    private PlatformTransactionManager materiaisTransactionManager;
+
+    @Autowired
+    @Qualifier("principalEntityManagerFactory")
+    private EntityManagerFactory principalEntityManagerFactory;
+
+    @Autowired
+    @Qualifier("materiaisEntityManagerFactory")
+    private EntityManagerFactory materiaisEntityManagerFactory;
 
     private String professorPassword = PROFESSOR_TEMP_PASSWORD;
     private String professorToken;
@@ -131,6 +177,47 @@ class B10TestcontainersTest {
                 Boolean.class));
         assertFalse(jdbc.getDataSource() == materiaisJdbc.getDataSource());
         assertEquals(2, materiaisDataSource.getMaximumPoolSize());
+    }
+
+    @Test
+    void entityManagersETransacoesFicamIsoladosPorBanco() {
+        assertNotEquals(principalEntityManagerFactory, materiaisEntityManagerFactory);
+        assertNotEquals(transactionManager, materiaisTransactionManager);
+        assertEquals(jdbc.getDataSource(),
+                ((EntityManagerFactoryInfo) principalEntityManagerFactory).getDataSource());
+        assertEquals(materiaisJdbc.getDataSource(),
+                ((EntityManagerFactoryInfo) materiaisEntityManagerFactory).getDataSource());
+    }
+
+    @Test
+    void loteDeVersiculosIgnoraReferenciasDuplicadas() throws Exception {
+        String referencia = "Referência " + UUID.randomUUID();
+
+        JsonNode resposta = this.resposta(api("POST", "/api/v1/versiculos/lote",
+                Map.of("versiculos", List.of(
+                        Map.of("referencia", referencia, "texto", "Primeiro texto"),
+                        Map.of("referencia", referencia, "texto", "Texto duplicado"))),
+                professorToken).andExpect(status().isOk()));
+
+        assertEquals(1, resposta.get("criados").asInt());
+        assertEquals(1, jdbc.queryForObject(
+                "select count(*) from versiculo where referencia = ?", Integer.class, referencia));
+    }
+
+    @Test
+    void mensagensSugestaoPersistemEFiltramPeloJpaRepository() throws Exception {
+        JsonNode criada = resposta(api("POST", "/api/v1/mensagens-sugestao",
+                Map.of("texto", "Sugestão de integração", "caso", "ABAIXO_MEDIA",
+                        "criterioGrupo", "PRESENCA", "ativa", true),
+                professorToken).andExpect(status().isCreated()));
+        String id = criada.get("id").asString();
+
+        JsonNode listagem = resposta(api("GET",
+                "/api/v1/mensagens-sugestao?caso=ABAIXO_MEDIA&criterioGrupo=PRESENCA&ativa=true",
+                null, professorToken).andExpect(status().isOk()));
+
+        assertEquals(1, listagem.get("totalElements").asInt());
+        assertEquals(id, listagem.get("content").get(0).get("id").asString());
     }
 
     @Test
@@ -442,6 +529,142 @@ class B10TestcontainersTest {
     }
 
     @Test
+    void uiKitCompraDebitaGeraInventarioAtivaDesativaEProtegeAdministracao() throws Exception {
+        UUID aluno = criarAluno();
+        lancarSaldoInicial(aluno, 50);
+        liberarAcessoLoja(aluno);
+        String alunoToken = autenticarAluno(aluno, STUDENT_TEMP_PASSWORD);
+        UUID tema = criarTema("Tema Cyber " + UUID.randomUUID(), "cyber_" + UUID.randomUUID().toString()
+                .replace("-", ""), 20);
+        int saldoAntes = saldo(aluno);
+
+        JsonNode manifesto = resposta(api("GET", "/api/v1/temas/" + tema + "/manifest",
+                null, null).andExpect(status().isOk()));
+        assertEquals(1, manifesto.get("versao").asInt());
+        assertTrue(resposta(api("GET", "/api/v1/temas", null, null)
+                .andExpect(status().isOk())).toString().contains(tema.toString()));
+
+        JsonNode adquirido = resposta(api("POST", "/api/v1/temas/" + tema + "/comprar",
+                null, alunoToken).andExpect(status().isCreated()));
+        assertEquals(tema.toString(), adquirido.get("tema").get("id").asString());
+        assertFalse(adquirido.get("ativo").asBoolean());
+        assertEquals(saldoAntes - 20, saldo(aluno));
+        assertEquals(1, jdbc.queryForObject("""
+                select count(*) from tema_ui_kit_inventario where aluno_id = ? and tema_id = ?
+                """, Integer.class, aluno, tema));
+        JsonNode meusTemas = resposta(api("GET", "/api/v1/alunos/meus-temas",
+                null, alunoToken).andExpect(status().isOk()));
+        assertEquals(1, meusTemas.size());
+        assertEquals(1, jdbc.queryForObject("""
+                select count(*) from lancamento_dracma
+                 where aluno_id = ? and origem = 'COMPRA' and valor = -20
+                """, Integer.class, aluno));
+        assertTrue(jdbc.queryForObject(
+                "select background_produto_id from usuario where id = ?", UUID.class, aluno) == null);
+
+        JsonNode duplicada = resposta(api("POST", "/api/v1/temas/" + tema + "/comprar",
+                null, alunoToken).andExpect(status().isConflict()));
+        assertEquals("PRODUTO_DIGITAL_JA_ADQUIRIDO", duplicada.get("codigo").asString());
+        assertEquals(1, jdbc.queryForObject(
+                "select count(*) from pedido where usuario_id = ?", Integer.class, aluno));
+
+        resposta(api("PUT", "/api/v1/alunos/tema-ativo", Map.of("temaId", tema), alunoToken)
+                .andExpect(status().isOk()));
+        assertEquals(tema.toString(), resposta(api("GET", "/api/v1/alunos/tema-ativo",
+                null, alunoToken).andExpect(status().isOk())).get("tema").get("id").asString());
+        assertEquals(1, jdbc.queryForObject(
+                "select count(*) from tema_ui_kit_ativo where aluno_id = ?", Integer.class, aluno));
+
+        UUID naoAdquirido = criarTema("Tema não adquirido " + UUID.randomUUID(),
+                "nao_adquirido_" + UUID.randomUUID().toString().replace("-", ""), 0);
+        JsonNode proibido = resposta(api("PUT", "/api/v1/alunos/tema-ativo",
+                Map.of("temaId", naoAdquirido), alunoToken).andExpect(status().isNotFound()));
+        assertEquals("NAO_ENCONTRADO", proibido.get("codigo").asString());
+        api("DELETE", "/api/v1/alunos/tema-ativo", null, alunoToken)
+                .andExpect(status().isNoContent());
+        assertEquals(0, jdbc.queryForObject(
+                "select count(*) from tema_ui_kit_ativo where aluno_id = ?", Integer.class, aluno));
+
+        api("POST", "/api/v1/temas", corpoTema("Tema não autorizado", "nao_autorizado", 0),
+                alunoToken).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void manifestoInvalidoTemaDespublicadoESaldoInsuficienteSaoRejeitados() throws Exception {
+        UUID aluno = criarAluno();
+        String alunoToken = autenticarAluno(aluno, STUDENT_TEMP_PASSWORD);
+        Map<String, Object> manifestoInvalido = new java.util.HashMap<>(manifestoTema("invalido", "Inválido"));
+        manifestoInvalido.put("cores", Map.of("light", Map.of("primary", "red")));
+        Map<String, Object> corpoInvalido = corpoTema("Tema inválido", "invalido", 1);
+        corpoInvalido.put("manifesto", manifestoInvalido);
+        JsonNode erroManifesto = resposta(api("POST", "/api/v1/temas", corpoInvalido, professorToken)
+                .andExpect(status().isBadRequest()));
+        assertEquals("MANIFESTO_INVALIDO", erroManifesto.get("codigo").asString());
+
+        UUID tema = criarTema("Tema indisponível " + UUID.randomUUID(),
+                "indisponivel_" + UUID.randomUUID().toString().replace("-", ""), 10);
+        String slugV2 = "indisponivel_v2_" + UUID.randomUUID().toString().replace("-", "");
+        Map<String, Object> atualizar = corpoTema(
+                "Tema indisponível atualizado", slugV2, 10);
+        atualizar.put("publicado", false);
+        atualizar.put("manifesto", manifestoTema(slugV2, "Tema indisponível atualizado", 2));
+        api("PUT", "/api/v1/temas/" + tema, atualizar, professorToken)
+                .andExpect(status().isOk());
+        api("GET", "/api/v1/temas/" + tema, null, null).andExpect(status().isNotFound());
+        api("POST", "/api/v1/temas/" + tema + "/comprar", null, alunoToken)
+                .andExpect(status().isNotFound());
+        assertTrue(resposta(api("GET", "/api/v1/temas?incluirNaoPublicados=true",
+                null, professorToken).andExpect(status().isOk())).toString().contains(tema.toString()));
+
+        UUID temaCaro = criarTema("Tema caro " + UUID.randomUUID(),
+                "caro_" + UUID.randomUUID().toString().replace("-", ""), 100);
+        liberarAcessoLoja(aluno);
+        JsonNode saldoInsuficiente = resposta(api("POST", "/api/v1/temas/" + temaCaro + "/comprar",
+                null, alunoToken).andExpect(status().isConflict()));
+        assertEquals("SALDO_INSUFICIENTE", saldoInsuficiente.get("codigo").asString());
+        assertEquals(0, jdbc.queryForObject(
+                "select count(*) from tema_ui_kit_inventario where aluno_id = ?", Integer.class, aluno));
+        assertEquals(0, jdbc.queryForObject(
+                "select count(*) from pedido where usuario_id = ?", Integer.class, aluno));
+    }
+
+    @Test
+    void comprasConcorrentesDoMesmoUiKitCriamUmaUnicaAquisicao() throws Exception {
+        UUID aluno = criarAluno();
+        lancarSaldoInicial(aluno, 20);
+        liberarAcessoLoja(aluno);
+        String alunoToken = autenticarAluno(aluno, STUDENT_TEMP_PASSWORD);
+        int saldoAntes = saldo(aluno);
+        UUID tema = criarTema("Tema concorrente " + UUID.randomUUID(),
+                "concorrente_" + UUID.randomUUID().toString().replace("-", ""), 11);
+        CountDownLatch inicio = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<Integer> primeira = executor.submit(() -> postarCompraTema(inicio, tema, alunoToken));
+            Future<Integer> segunda = executor.submit(() -> postarCompraTema(inicio, tema, alunoToken));
+            inicio.countDown();
+            List<Integer> status = List.of(
+                    primeira.get(30, TimeUnit.SECONDS),
+                    segunda.get(30, TimeUnit.SECONDS));
+
+            assertEquals(1, status.stream().filter(codigo -> codigo == 201).count());
+            assertEquals(1, status.stream().filter(codigo -> codigo == 409).count());
+            assertEquals(1, jdbc.queryForObject(
+                    "select count(*) from tema_ui_kit_inventario where aluno_id = ? and tema_id = ?",
+                    Integer.class, aluno, tema));
+            assertEquals(saldoAntes - 11, saldo(aluno));
+            assertEquals(1, jdbc.queryForObject(
+                    "select count(*) from pedido where usuario_id = ?", Integer.class, aluno));
+            assertEquals(1, jdbc.queryForObject("""
+                    select count(*) from lancamento_dracma
+                     where aluno_id = ? and origem = 'COMPRA' and valor = -11
+                    """, Integer.class, aluno));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
     void produtoGratuitoNaoExigeAcessoNemSaldoNemCriaDebito() throws Exception {
         UUID aluno = criarAluno();
         String alunoToken = autenticarAluno(aluno, STUDENT_TEMP_PASSWORD);
@@ -559,6 +782,12 @@ class B10TestcontainersTest {
         return api("POST", "/api/v1/pedidos", corpo, token).andReturn().getResponse().getStatus();
     }
 
+    private int postarCompraTema(CountDownLatch inicio, UUID tema, String token) throws Exception {
+        inicio.await();
+        return api("POST", "/api/v1/temas/" + tema + "/comprar", null, token)
+                .andReturn().getResponse().getStatus();
+    }
+
     private void liberarAcessoLoja(UUID aluno) throws Exception {
         LocalDate hoje = LocalDate.now(RECIFE);
         LocalDate domingo = hoje.minusDays(hoje.getDayOfWeek().getValue() % 7);
@@ -608,6 +837,48 @@ class B10TestcontainersTest {
         JsonNode produto = resposta(api("POST", "/api/v1/produtos", corpo, professorToken)
                 .andExpect(status().isCreated()));
         return UUID.fromString(produto.get("id").asString());
+    }
+
+    private UUID criarTema(String nome, String slug, int preco) throws Exception {
+        JsonNode tema = resposta(api("POST", "/api/v1/temas",
+                corpoTema(nome, slug, preco), professorToken).andExpect(status().isCreated()));
+        return UUID.fromString(tema.get("id").asString());
+    }
+
+    private Map<String, Object> corpoTema(String nome, String slug, int preco) {
+        return new java.util.HashMap<>(Map.of(
+                "nome", nome,
+                "descricao", "Tema de teste de integração",
+                "precoDracmas", preco,
+                "imagemPreviewUrl", "https://example.test/preview.webp",
+                "manifesto", manifestoTema(slug, nome)));
+    }
+
+    private Map<String, Object> manifestoTema(String slug, String nome) {
+        return manifestoTema(slug, nome, 1);
+    }
+
+    private Map<String, Object> manifestoTema(String slug, String nome, int versao) {
+        Map<String, Object> paleta = Map.of(
+                "primary", "#7545D6",
+                "background", "#F5F0FF",
+                "surface", "#FFFFFF",
+                "text", "#24163D");
+        return Map.of(
+                "id", slug,
+                "nome", nome,
+                "versao", versao,
+                "cores", Map.of("light", paleta, "dark", Map.of(
+                        "primary", "#B58AFF",
+                        "background", "#100B1B",
+                        "surface", "#211631",
+                        "text", "#F5EDFF")),
+                "assets", Map.of(
+                        "wallpaper", "/themes/test/wallpaper.webp",
+                        "rankingBackground", "/themes/test/ranking.webp",
+                        "avatarFrame", "/themes/test/avatar-frame.webp",
+                        "rankingFrame", "/themes/test/ranking-frame.webp",
+                        "loginBackground", "/themes/test/login.webp"));
     }
 
     @Test
@@ -818,6 +1089,157 @@ class B10TestcontainersTest {
     }
 
     @Test
+    void atualizacaoDeParametroAguardaTravaDaLinha() throws Exception {
+        String chave = "LOGIN_BLOQUEIO_MINUTOS";
+        int valor = jdbc.queryForObject(
+                "select valor from parametro where chave = ?", Integer.class, chave);
+        CountDownLatch linhaBloqueada = new CountDownLatch(1);
+        CountDownLatch liberarLinha = new CountDownLatch(1);
+        CountDownLatch atualizacaoIniciada = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> bloqueio = executor.submit(() ->
+                    new org.springframework.transaction.support.TransactionTemplate(transactionManager)
+                            .executeWithoutResult(status -> {
+                                jdbc.queryForObject(
+                                        "select valor from parametro where chave = ? for update",
+                                        Integer.class, chave);
+                                linhaBloqueada.countDown();
+                                try {
+                                    if (!liberarLinha.await(10, TimeUnit.SECONDS)) {
+                                        throw new IllegalStateException("Timeout aguardando liberação da trava");
+                                    }
+                                } catch (InterruptedException exception) {
+                                    Thread.currentThread().interrupt();
+                                    throw new IllegalStateException(exception);
+                                }
+                            }));
+            assertTrue(linhaBloqueada.await(5, TimeUnit.SECONDS));
+
+            Future<ParametroService.ParametroResponse> atualizacao = executor.submit(() -> {
+                atualizacaoIniciada.countDown();
+                return parametros.atualizar(chave, valor);
+            });
+            assertTrue(atualizacaoIniciada.await(5, TimeUnit.SECONDS));
+            assertFalse(atualizacao.isDone());
+            liberarLinha.countDown();
+
+            bloqueio.get(5, TimeUnit.SECONDS);
+            assertEquals(valor, atualizacao.get(5, TimeUnit.SECONDS).valor());
+        } finally {
+            liberarLinha.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void enviosConcorrentesDeJustificativaProduzemUmPendenteSo() throws Exception {
+        UUID aluno = criarAluno();
+        UUID aula = criarAula();
+        registrarPresenca(aula, aluno, "F");
+        UUID frequenciaId = jdbc.queryForObject(
+                "select id from frequencia where aula_id = ? and aluno_id = ?",
+                UUID.class, aula, aluno);
+        String alunoToken = autenticarAluno(aluno, STUDENT_TEMP_PASSWORD);
+        CountDownLatch inicio = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<ApiStatus> primeira = executor.submit(() ->
+                    criarJustificativaConcorrente(inicio, frequenciaId, alunoToken, "Motivo A"));
+            Future<ApiStatus> segunda = executor.submit(() ->
+                    criarJustificativaConcorrente(inicio, frequenciaId, alunoToken, "Motivo B"));
+            inicio.countDown();
+
+            List<ApiStatus> respostas = List.of(
+                    primeira.get(30, TimeUnit.SECONDS), segunda.get(30, TimeUnit.SECONDS));
+            assertEquals(1, respostas.stream().filter(resposta -> resposta.status() == 201).count());
+            ApiStatus conflito = respostas.stream().filter(resposta -> resposta.status() == 409)
+                    .findFirst().orElseThrow();
+            assertEquals("JUSTIFICATIVA_JA_PENDENTE", json.readTree(conflito.body()).get("codigo").asString());
+            assertEquals(1, jdbc.queryForObject("""
+                    select count(*) from justificativa_falta
+                     where frequencia_id = ? and status = 'PENDENTE'
+                    """, Integer.class, frequenciaId));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void decisoesConcorrentesDeJustificativaPermitemUmaSo() throws Exception {
+        UUID aluno = criarAluno();
+        UUID aula = criarAula();
+        registrarPresenca(aula, aluno, "F");
+        UUID frequenciaId = jdbc.queryForObject(
+                "select id from frequencia where aula_id = ? and aluno_id = ?",
+                UUID.class, aula, aluno);
+        String alunoToken = autenticarAluno(aluno, STUDENT_TEMP_PASSWORD);
+        api("POST", "/api/v1/frequencias/" + frequenciaId + "/justificativas",
+                Map.of("texto", "Motivo de decisão concorrente"), alunoToken)
+                .andExpect(status().isCreated());
+        UUID justificativaId = jdbc.queryForObject(
+                "select id from justificativa_falta where frequencia_id = ?",
+                UUID.class, frequenciaId);
+        CountDownLatch inicio = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<ApiStatus> aceitar = executor.submit(() ->
+                    decidirJustificativaConcorrente(inicio, justificativaId, "aceitar"));
+            Future<ApiStatus> rejeitar = executor.submit(() ->
+                    decidirJustificativaConcorrente(inicio, justificativaId, "rejeitar"));
+            inicio.countDown();
+
+            List<ApiStatus> respostas = List.of(
+                    aceitar.get(30, TimeUnit.SECONDS), rejeitar.get(30, TimeUnit.SECONDS));
+            assertEquals(1, respostas.stream().filter(resposta -> resposta.status() == 204).count());
+            ApiStatus conflito = respostas.stream().filter(resposta -> resposta.status() == 409)
+                    .findFirst().orElseThrow();
+            assertEquals("JUSTIFICATIVA_JA_DECIDIDA", json.readTree(conflito.body()).get("codigo").asString());
+            assertEquals(1, jdbc.queryForObject("""
+                    select count(*) from justificativa_falta
+                     where id = ? and status in ('ACEITA', 'REJEITADA')
+                    """, Integer.class, justificativaId));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void resgatesConcorrentesDeAniversarioGeramUmCreditoSo() throws Exception {
+        UUID aluno = criarAluno();
+        String alunoToken = autenticarAluno(aluno, STUDENT_TEMP_PASSWORD);
+        CountDownLatch inicio = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<ApiStatus> primeiro = executor.submit(() ->
+                    resgatarAniversarioConcorrente(inicio, alunoToken));
+            Future<ApiStatus> segundo = executor.submit(() ->
+                    resgatarAniversarioConcorrente(inicio, alunoToken));
+            inicio.countDown();
+
+            List<ApiStatus> respostas = List.of(
+                    primeiro.get(30, TimeUnit.SECONDS), segundo.get(30, TimeUnit.SECONDS));
+            assertTrue(respostas.stream().allMatch(resposta -> resposta.status() == 200));
+            List<JsonNode> corpos = new java.util.ArrayList<>();
+            for (ApiStatus resposta : respostas) {
+                corpos.add(json.readTree(resposta.body()));
+            }
+            assertEquals(1, corpos.stream().filter(corpo -> corpo.get("resgatou").asBoolean()).count());
+            assertEquals(1, corpos.stream().filter(corpo -> !corpo.get("resgatou").asBoolean()).count());
+            assertEquals(1, jdbc.queryForObject("""
+                    select count(*) from lancamento_dracma
+                     where aluno_id = ? and origem = 'ANIVERSARIO'
+                    """, Integer.class, aluno));
+            assertEquals(1, jdbc.queryForObject("""
+                    select count(*) from notificacao
+                     where destinatario_id = ? and titulo = 'Presente de aniversário'
+                    """, Integer.class, aluno));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
     void notificacaoObrigatoriaParticipaDaTransacaoDoEvento() throws Exception {
         UUID aluno = criarAluno();
         UUID referencia = UUID.randomUUID();
@@ -1017,6 +1439,103 @@ class B10TestcontainersTest {
                 null, professorToken).andExpect(status().isOk()));
         assertTrue(perfil.get("badges").isArray());
         assertEquals(1, perfil.get("badges").size());
+    }
+
+    @Test
+    void concessaoAutomaticaDeBadgeEhIdempotente() throws Exception {
+        UUID aluno = criarAluno();
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            assertEquals("Aluno modelo",
+                    badges.concederPorCodigoSeNovo(aluno, "ALUNO_MODELO").orElseThrow());
+            assertTrue(badges.concederPorCodigoSeNovo(aluno, "ALUNO_MODELO").isEmpty());
+            badges.concederPorCodigo(aluno, "ALUNO_MODELO");
+            assertEquals(1, jdbc.queryForObject("""
+                    select count(*) from aluno_badge ab
+                      join badge b on b.id = ab.badge_id
+                     where ab.aluno_id = ? and b.codigo = 'ALUNO_MODELO'
+                    """, Integer.class, aluno));
+        });
+    }
+
+    @Test
+    void falhasDeLoginConcorrentesNaoPerdemIncrementos() throws Exception {
+        UUID aluno = criarAluno();
+        CountDownLatch inicio = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> primeiro = executor.submit(() -> {
+                registrarFalhaLoginConcorrente(inicio, aluno);
+                return null;
+            });
+            Future<?> segundo = executor.submit(() -> {
+                registrarFalhaLoginConcorrente(inicio, aluno);
+                return null;
+            });
+            inicio.countDown();
+            primeiro.get(10, TimeUnit.SECONDS);
+            segundo.get(10, TimeUnit.SECONDS);
+
+            assertEquals(2, jdbc.queryForObject(
+                    "select tentativas_login_falhas from usuario where id = ?",
+                    Integer.class, aluno));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void refreshConcorrenteConsomeTokenUmaVezSo() throws Exception {
+        UUID aluno = criarAluno();
+        JsonNode login = resposta(api("POST", "/api/v1/auth/login",
+                Map.of("nomeUsuario", nomeUsuario(aluno), "senha", STUDENT_TEMP_PASSWORD), null)
+                .andExpect(status().isOk()));
+        String refreshToken = login.get("refreshToken").asString();
+        CountDownLatch inicio = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<ApiStatus> primeiro = executor.submit(() ->
+                    refreshConcorrente(inicio, refreshToken));
+            Future<ApiStatus> segundo = executor.submit(() ->
+                    refreshConcorrente(inicio, refreshToken));
+            inicio.countDown();
+            List<ApiStatus> respostas = List.of(
+                    primeiro.get(30, TimeUnit.SECONDS), segundo.get(30, TimeUnit.SECONDS));
+
+            assertEquals(1, respostas.stream().filter(resposta -> resposta.status() == 200).count());
+            assertEquals(1, respostas.stream().filter(resposta -> resposta.status() == 401).count());
+            ApiStatus rejeitada = respostas.stream()
+                    .filter(resposta -> resposta.status() == 401).findFirst().orElseThrow();
+            assertEquals("TOKEN_JA_USADO", json.readTree(rejeitada.body()).get("codigo").asString());
+            assertEquals(2, jdbc.queryForObject("""
+                    select count(*)
+                      from refresh_token rt join sessao s on s.id = rt.sessao_id
+                     where s.usuario_id = ?
+                    """, Integer.class, aluno));
+            assertEquals(1, jdbc.queryForObject("""
+                    select count(*) filter (where rt.usado_em is null)
+                      from refresh_token rt join sessao s on s.id = rt.sessao_id
+                     where s.usuario_id = ?
+                    """, Integer.class, aluno));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void gerarAulasPadraoEhIdempotente() throws Exception {
+        String inicio = "2037-01-01";
+        String fim = "2037-01-31";
+        JsonNode primeira = resposta(api("POST", "/api/v1/aulas/gerar",
+                Map.of("inicio", inicio, "fim", fim), professorToken).andExpect(status().isOk()));
+        JsonNode segunda = resposta(api("POST", "/api/v1/aulas/gerar",
+                Map.of("inicio", inicio, "fim", fim), professorToken).andExpect(status().isOk()));
+
+        assertTrue(primeira.get("criadas").asInt() > 0);
+        assertEquals(0, segunda.get("criadas").asInt());
+        assertEquals(primeira.get("criadas").asInt(), jdbc.queryForObject("""
+                select count(*) from aula where data between ? and ?
+                """, Integer.class, LocalDate.parse(inicio), LocalDate.parse(fim)));
     }
 
     @Test
@@ -1292,6 +1811,43 @@ class B10TestcontainersTest {
         return token;
     }
 
+    private ApiStatus criarJustificativaConcorrente(CountDownLatch inicio,
+            UUID frequenciaId, String token, String texto) throws Exception {
+        inicio.await();
+        var response = api("POST", "/api/v1/frequencias/" + frequenciaId + "/justificativas",
+                Map.of("texto", texto), token).andReturn().getResponse();
+        return new ApiStatus(response.getStatus(), response.getContentAsString());
+    }
+
+    private ApiStatus decidirJustificativaConcorrente(CountDownLatch inicio,
+            UUID justificativaId, String decisao) throws Exception {
+        inicio.await();
+        var response = api("POST", "/api/v1/justificativas/" + justificativaId + "/" + decisao,
+                null, professorToken).andReturn().getResponse();
+        return new ApiStatus(response.getStatus(), response.getContentAsString());
+    }
+
+    private ApiStatus resgatarAniversarioConcorrente(CountDownLatch inicio, String token)
+            throws Exception {
+        inicio.await();
+        var response = api("POST", "/api/v1/aniversario/resgatar", null, token)
+                .andReturn().getResponse();
+        return new ApiStatus(response.getStatus(), response.getContentAsString());
+    }
+
+    private void registrarFalhaLoginConcorrente(CountDownLatch inicio, UUID alunoId)
+            throws InterruptedException {
+        inicio.await();
+        authWrites.registrarFalhaLogin(alunoId, 10, 30);
+    }
+
+    private ApiStatus refreshConcorrente(CountDownLatch inicio, String token) throws Exception {
+        inicio.await();
+        var response = api("POST", "/api/v1/auth/refresh",
+                Map.of("refreshToken", token), null).andReturn().getResponse();
+        return new ApiStatus(response.getStatus(), response.getContentAsString());
+    }
+
     private String autenticarAluno(UUID aluno, String senha) throws Exception {
         String username = nomeUsuario(aluno);
         JsonNode login = resposta(api("POST", "/api/v1/auth/login",
@@ -1564,6 +2120,9 @@ class B10TestcontainersTest {
             }
         });
         return java.util.Objects.requireNonNull(resultado);
+    }
+
+    private record ApiStatus(int status, String body) {
     }
 
     private record RequestSpec(String method, String path, Object body) {

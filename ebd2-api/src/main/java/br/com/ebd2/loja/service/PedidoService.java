@@ -42,6 +42,16 @@ public class PedidoService {
 
     @Transactional
     public CompraResponse comprar(CriarPedidoRequest request) {
+        return comprar(request, true);
+    }
+
+    @Transactional
+    public CompraResponse comprarTemaDigital(UUID produtoId) {
+        return comprar(new CriarPedidoRequest(
+                List.of(new CriarPedidoRequest.ItemRequest(produtoId, 1))), false);
+    }
+
+    private CompraResponse comprar(CriarPedidoRequest request, boolean aplicarBackgroundDigital) {
         if (request == null || request.itens() == null || request.itens().isEmpty()
                 || request.itens().size() > 20) {
             throw validacao("O carrinho deve conter de 1 a 20 itens");
@@ -139,7 +149,8 @@ public class PedidoService {
             repository.criarPedido(pedidoId, aluno.id(), status, agora);
             for (ItemCompra item : itensDoTipo) {
                 repository.criarItem(pedidoId, item.produto(), item.quantidade());
-                if ("DIGITAL".equals(tipo)) {
+                if ("DIGITAL".equals(tipo) && aplicarBackgroundDigital
+                        && !repository.eTemaUiKit(item.produto().id())) {
                     repository.aplicarBackground(aluno.id(), item.produto().id());
                 }
             }

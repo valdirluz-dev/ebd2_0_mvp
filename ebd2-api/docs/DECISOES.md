@@ -1,23 +1,25 @@
 # Decisões
 
 - P13 calcula os 7 grupos pela view `vw_pontos_grupo_trimestre`, incluindo alunos ativos com zero na média da turma; empate da sugestão usa a ordem presença, bíblia, perguntas, interação, pontualidade, aula ministrada e visitantes.
-- B1 acessa por JDBC as tabelas `usuario`, `sessao` e `refresh_token` já existentes, sem criar ou alterar migrações.
+- B1 mapeia as tabelas `usuario`, `sessao` e `refresh_token` existentes com JPA, sem criar ou alterar migrações.
 - B2 aceita apenas URLs HTTPS em `foto_caminho`; upload de imagem não faz parte desta fatia.
 - Posições de ranking no perfil público ficam nulas até a regra e o serviço de ranking serem implementados.
 - A listagem de alunos usa `page=0`, `size=20` por padrão e limita `size` a 100.
 - `JWT_SECRET` é lido de `app.JWT_SECRET` (`${JWT_SECRET}` em `application.yml`, sem padrão: produção falha sem a variável). O perfil `local` define um padrão fictício sobrescrevível por `JWT_SECRET`, só para desenvolvimento; o Spring Boot não carrega `.env` automaticamente, então o `.env.example` é apenas referência para exportar as variáveis no shell.
-- B3 usa JDBC nativo para calendário, aulas, eventos, períodos e semestres; as entidades JPA não saem pela API e os gatilhos PostgreSQL existentes continuam responsáveis pelas invariantes de contiguidade e competência das datas.
+- B3 usa JPA para calendário, aulas, eventos, períodos e semestres; a chamada à função de geração e a consulta de existência em lote continuam nativas. Entidades não saem pela API e os gatilhos PostgreSQL existentes continuam responsáveis pelas invariantes de contiguidade e competência das datas.
 - Na fatia B3, calendário mensal é público; detalhes de aula, períodos e semestres seguem o contrato de autorização da API.
 - B4 expõe critérios por código; a fatia B8 preenche no histórico de frequência a última justificativa e a contagem de rejeições.
-- B5 grava visitantes e dracmas por JDBC; notificações de eventos são gravadas na mesma transação e apontam para o lançamento, visitante/decisão ou justificativa correspondente.
+- B5 grava visitantes e dracmas por JPA; notificações de eventos são gravadas na mesma transação e apontam para o lançamento, visitante/decisão ou justificativa correspondente.
 - B6 considera os motivos de inelegibilidade nesta prioridade: sem frequência, frequência abaixo do mínimo e falta injustificada nas três últimas aulas.
 - B7 arquiva o cálculo ao encerrar, consulta ao vivo enquanto aberto e remove o snapshot ao reabrir.
 - B8 grava justificativas e produtos pelo esquema existente; o limite de rejeições fica a cargo do gatilho do banco.
 - B9 parte 2 lista versículos autenticados, recebe lotes como `{versiculos:[...]}` e mantém notificações isoladas pelo destinatário; datas de auditoria incluem os dias informados.
 - O Spring Boot 4 registra apenas o bean `JsonMapper` do Jackson 3 (`tools.jackson`); o módulo de auditoria usa esse bean em vez do `ObjectMapper` do Jackson 2 (`com.fasterxml.jackson`), que não é registrado pela autoconfiguração.
 - B10 mantém os critérios de uma aula em lançamentos compensatórios quando a frequência retorna de falta para presença.
-- Materiais usam banco separado apenas por JDBC, com pool máximo de 2; o segundo Flyway é executado separadamente e a reconciliação expõe `GET /api/v1/materiais/arquivos/orfaos` e `DELETE /api/v1/materiais/arquivos/orfaos`.
-- O `jdbcTemplate` nomeado é primário para tabelas de sistema; o `materiaisJdbcTemplate` atende somente o banco de arquivos, persistindo `PDF`/`application/pdf` e `PAGINA`/`text/html`.
+- Materiais e seus arquivos usam JPA no banco de materiais, com pool máximo de 2; o segundo Flyway é executado separadamente e a reconciliação expõe `GET /api/v1/materiais/arquivos/orfaos` e `DELETE /api/v1/materiais/arquivos/orfaos`.
+- As unidades de persistência principal e materiais usam `EntityManagerFactory` e `TransactionManager` separados; arquivos são consultados por projeções nas listagens, sem carregar o conteúdo binário.
 - B11 padroniza os metadados de materiais em `DadosMaterialRequest`; `ordem` ausente vale `0`, `ativo` ausente vale `true`, a listagem pública exibe apenas materiais ativos, e o PUT substitui todos os metadados, preservando o arquivo somente quando o tipo não muda e nenhum novo arquivo é enviado.
 - A leitura e o download de arquivos de materiais ativos são públicos; materiais inativos sempre retornam 404, e o nome enviado em `Content-Disposition` é sanitizado sem expor o identificador do armazenamento.
-- P14 mantém o catálogo de badges em JDBC, exige `https://` em imagens novas ou alteradas e conserva linhas removidas em `aluno_badge` para impedir nova concessão automática.
+- P14 mantém o catálogo de badges em JPA, exige `https://` em imagens novas ou alteradas e conserva linhas removidas em `aluno_badge` para impedir nova concessão automática.
+- UI Kits reutilizam `produto`/`PedidoService` e `lancamento_dracma`, com produto digital e bloqueio/saldo/período da loja; não se mantém carteira paralela. `tema_ui_kit_inventario` é preenchido por gatilho após a inclusão do item do pedido para que compras pelo endpoint existente da loja também registrem aquisição. A compra de tema não altera o background legado. Manifesta JSON fica em `TEXT` versionado; imagens e previews são URLs HTTPS, sem blobs de assets no banco.
+- `manifesto_url` de UI Kit usa a rota relativa `/api/v1/temas/{id}/manifest`. `PROFESSOR` exerce a administração, alinhado ao perfil administrativo já usado pelos módulos existentes. Tema despublicado não aparece no catálogo, mas permanece acessível no inventário dos alunos que o compraram.

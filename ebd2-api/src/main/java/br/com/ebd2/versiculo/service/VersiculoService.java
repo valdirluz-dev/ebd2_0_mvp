@@ -1,6 +1,7 @@
 package br.com.ebd2.versiculo.service;
 
 import java.util.List;
+import java.util.UUID;
 
 import br.com.ebd2.versiculo.dto.VersiculoRequest;
 import br.com.ebd2.versiculo.dto.VersiculoResponse;
@@ -19,11 +20,20 @@ public class VersiculoService {
 
     @Transactional(readOnly = true)
     public List<VersiculoResponse> listar() {
-        return repository.listar();
+        return repository.listarOrdenados().stream()
+                .map(versiculo -> new VersiculoResponse(
+                        versiculo.getId(), versiculo.getReferencia(), versiculo.getTexto(),
+                        versiculo.getCreatedAt()))
+                .toList();
     }
 
     @Transactional
     public int cadastrarLote(List<VersiculoRequest> versiculos) {
-        return repository.cadastrarLote(versiculos);
+        int criados = 0;
+        for (VersiculoRequest versiculo : versiculos) {
+            criados += repository.inserirSeAusente(
+                    UUID.randomUUID(), versiculo.referencia(), versiculo.texto());
+        }
+        return criados;
     }
 }

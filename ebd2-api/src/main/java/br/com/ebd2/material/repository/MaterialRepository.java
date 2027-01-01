@@ -1,87 +1,67 @@
 package br.com.ebd2.material.repository;
 
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import br.com.ebd2.material.CategoriaMaterial;
 import br.com.ebd2.material.TipoConteudo;
-import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.jdbc.core.JdbcTemplate;
+import br.com.ebd2.material.domain.MaterialEntity;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 @Repository
+@Transactional(readOnly = true)
 public class MaterialRepository {
 
-    private final JdbcTemplate jdbc;
+    private final MaterialJpaRepository jpa;
 
-    public MaterialRepository(@Qualifier("jdbcTemplate") JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    public MaterialRepository(MaterialJpaRepository jpa) {
+        this.jpa = jpa;
     }
 
     public List<Material> listarAtivos() {
-        return jdbc.query("""
-                SELECT id, titulo, descricao, categoria, tipo_conteudo, url,
-                       nome_arquivo, preview_url, ordem, ativo, arquivo_id
-                FROM material
-                WHERE ativo = TRUE
-                ORDER BY ordem NULLS LAST, titulo
-                """, this::mapear);
+        return jpa.findAllByAtivoTrueOrderByOrdemAscTituloAsc().stream()
+                .map(MaterialRepository::mapear)
+                .toList();
     }
 
     public Optional<Material> buscar(UUID id) {
-        return jdbc.query("""
-                SELECT id, titulo, descricao, categoria, tipo_conteudo, url,
-                       nome_arquivo, preview_url, ordem, ativo, arquivo_id
-                FROM material
-                WHERE id = ?
-                """, this::mapear, id).stream().findFirst();
+        return jpa.findById(id).map(MaterialRepository::mapear);
     }
 
+    @Transactional
     public void criar(Material material) {
-        jdbc.update("""
-                INSERT INTO material
-                    (id, titulo, descricao, categoria, tipo_conteudo, url,
-                     nome_arquivo, preview_url, ordem, ativo, arquivo_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                material.id(), material.titulo(), material.descricao(), material.categoria().name(),
-                material.tipoConteudo().name(), material.url(), material.nomeArquivo(),
-                material.previewUrl(), material.ordem(), material.ativo(), material.arquivoId());
+        jpa.saveAndFlush(entidade(material));
     }
 
+    @Transactional
     public void atualizar(Material material) {
-        jdbc.update("""
-                UPDATE material
-                SET titulo = ?, descricao = ?, categoria = ?, tipo_conteudo = ?, url = ?,
-                    nome_arquivo = ?, preview_url = ?, ordem = ?, ativo = ?, arquivo_id = ?
-                WHERE id = ?
-                """,
-                material.titulo(), material.descricao(), material.categoria().name(),
-                material.tipoConteudo().name(), material.url(), material.nomeArquivo(),
-                material.previewUrl(), material.ordem(), material.ativo(), material.arquivoId(),
-                material.id());
+        jpa.saveAndFlush(entidade(material));
     }
 
+    @Transactional
     public void excluir(UUID id) {
-        jdbc.update("DELETE FROM material WHERE id = ?", id);
+        jpa.deleteById(id);
     }
 
-    private Material mapear(ResultSet resultSet, int rowNum) throws SQLException {
+    public boolean existeReferenciaArquivo(UUID arquivoId) {
+        return jpa.existsByArquivoId(arquivoId);
+    }
+
+    private static Material mapear(MaterialEntity entidade) {
         return new Material(
-                resultSet.getObject("id", UUID.class),
-                resultSet.getString("titulo"),
-                resultSet.getString("descricao"),
-                CategoriaMaterial.valueOf(resultSet.getString("categoria")),
-                TipoConteudo.valueOf(resultSet.getString("tipo_conteudo")),
-                resultSet.getString("url"),
-                resultSet.getString("nome_arquivo"),
-                resultSet.getString("preview_url"),
-                (Integer) resultSet.getObject("ordem"),
-                resultSet.getBoolean("ativo"),
-                resultSet.getObject("arquivo_id", UUID.class));
+                entidade.getId(), entidade.getTitulo(), entidade.getDescricao(),
+                entidade.getCategoria(), entidade.getTipoConteudo(), entidade.getUrl(),
+                entidade.getNomeArquivo(), entidade.getPreviewUrl(), entidade.getOrdem(),
+                entidade.isAtivo(), entidade.getArquivoId());
+    }
+
+    private static MaterialEntity entidade(Material material) {
+        return new MaterialEntity(material.id(), material.titulo(), material.descricao(),
+                material.categoria(), material.tipoConteudo(), material.url(),
+                material.nomeArquivo(), material.previewUrl(), material.ordem(),
+                material.ativo(), material.arquivoId());
     }
 
     public record Material(

@@ -1,167 +1,118 @@
 package br.com.ebd2.acesso.repository;
 
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import br.com.ebd2.acesso.domain.RefreshTokenEntity;
+import br.com.ebd2.acesso.domain.SessaoEntity;
+import br.com.ebd2.usuario.domain.UsuarioEntity;
 import br.com.ebd2.usuario.model.Usuario;
-import org.springframework.jdbc.core.JdbcTemplate;
+import br.com.ebd2.usuario.repository.UsuarioJpaRepository;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 @Repository
+@Transactional(readOnly = true)
 public class SessaoRepository {
 
-    private final JdbcTemplate jdbc;
+    private final SessaoJpaRepository sessoes;
+    private final RefreshTokenJpaRepository refreshTokens;
+    private final UsuarioJpaRepository usuarios;
 
-    public SessaoRepository(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    public SessaoRepository(SessaoJpaRepository sessoes,
+            RefreshTokenJpaRepository refreshTokens, UsuarioJpaRepository usuarios) {
+        this.sessoes = sessoes;
+        this.refreshTokens = refreshTokens;
+        this.usuarios = usuarios;
     }
 
     public Optional<RefreshRegistro> buscarRefresh(String hash) {
-        return jdbc.query("""
-                select rt.sessao_id, rt.expira_em as refresh_expira_em, rt.usado_em,
-                       s.expira_em as sessao_expira_em, s.revogada_em, s.usuario_id,
-                       u.id, u.nome_usuario, u.nome, u.perfil, u.senha_hash, u.deve_trocar_senha,
-                       u.data_nascimento, u.bio, u.foto_caminho as foto_url,
-                       u.background_produto_id, p.imagem_url as background_url, u.ativo,
-                       u.tentativas_login_falhas as tentativas_login, u.bloqueado_ate, u.saldo_dracmas
-                  from refresh_token rt
-                  join sessao s on s.id = rt.sessao_id
-                  join usuario u on u.id = s.usuario_id
-                  left join produto p on p.id = u.background_produto_id
-                 where rt.token_hash = ?
-                """, (rs, rowNum) -> mapearRefresh(rs), hash).stream().findFirst();
+        return refreshTokens.buscarPorHash(hash).map(SessaoRepository::registro);
     }
 
+    @Transactional
     public Optional<RefreshRegistro> buscarRefreshParaAtualizar(String hash) {
-        return jdbc.query("""
-                select rt.sessao_id, rt.expira_em as refresh_expira_em, rt.usado_em,
-                       s.expira_em as sessao_expira_em, s.revogada_em, s.usuario_id,
-                       u.id, u.nome_usuario, u.nome, u.perfil, u.senha_hash, u.deve_trocar_senha,
-                       u.data_nascimento, u.bio, u.foto_caminho as foto_url,
-                       u.background_produto_id, p.imagem_url as background_url, u.ativo,
-                       u.tentativas_login_falhas as tentativas_login, u.bloqueado_ate, u.saldo_dracmas
-                  from refresh_token rt
-                  join sessao s on s.id = rt.sessao_id
-                  join usuario u on u.id = s.usuario_id
-                  left join produto p on p.id = u.background_produto_id
-                 where rt.token_hash = ?
-                 for update of rt, s
-                """, (rs, rowNum) -> mapearRefresh(rs), hash).stream().findFirst();
+        return refreshTokens.bloquearPorHash(hash).map(SessaoRepository::registro);
     }
 
+    @Transactional
     public void criarSessao(UUID sessaoId, UUID usuarioId, Instant expiraEm) {
-        jdbc.update("""
-                insert into sessao (id, usuario_id, created_at, expira_em)
-                values (?, ?, current_timestamp, ?)
-                """, sessaoId, usuarioId, Timestamp.from(expiraEm));
+        UsuarioEntity usuario = usuarios.getReferenceById(usuarioId);
+        sessoes.saveAndFlush(new SessaoEntity(sessaoId, usuario, expiraEm));
     }
 
+    @Transactional
     public void criarRefresh(UUID id, UUID sessaoId, String hash, Instant expiraEm) {
-        jdbc.update("""
-                insert into refresh_token (id, sessao_id, token_hash, created_at, expira_em)
-                values (?, ?, ?, current_timestamp, ?)
-                """, id, sessaoId, hash, Timestamp.from(expiraEm));
+        SessaoEntity sessao = sessoes.getReferenceById(sessaoId);
+        refreshTokens.saveAndFlush(new RefreshTokenEntity(id, sessao, hash, expiraEm));
     }
 
     public List<UUID> sessoesAtivas(UUID usuarioId) {
-        return jdbc.query("""
-                select id from sessao
-                 where usuario_id = ? and revogada_em is null and expira_em > current_timestamp
-                 order by created_at asc
-                """, (rs, rowNum) -> rs.getObject("id", UUID.class), usuarioId);
+        return sessoes.buscarAtivas(usuarioId);
     }
 
+    @Transactional
     public void revogarSessao(UUID sessaoId, String motivo) {
-        jdbc.update("""
-                update sessao
-                   set revogada_em = current_timestamp, motivo_revogacao = ?
-                 where id = ? and revogada_em is null
-                """, motivo, sessaoId);
+        sessoes.revogar(sessaoId, motivo);
     }
 
+    @Transactional
     public List<UUID> revogarTodas(UUID usuarioId, String motivo) {
-        List<UUID> ids = jdbc.query("""
-                select id from sessao
-                 where usuario_id = ? and revogada_em is null
-                """, (rs, rowNum) -> rs.getObject("id", UUID.class), usuarioId);
-        jdbc.update("""
-                update sessao
-                   set revogada_em = current_timestamp, motivo_revogacao = ?
-                 where usuario_id = ? and revogada_em is null
-                """, motivo, usuarioId);
+        List<UUID> ids = sessoes.buscarNaoRevogadas(usuarioId);
+        sessoes.revogarTodas(usuarioId, motivo);
         return ids;
     }
 
+    @Transactional
     public List<UUID> revogarOutras(UUID usuarioId, UUID sessaoAtual, String motivo) {
-        List<UUID> ids = jdbc.query("""
-                select id from sessao
-                 where usuario_id = ? and id <> ? and revogada_em is null
-                """, (rs, rowNum) -> rs.getObject("id", UUID.class), usuarioId, sessaoAtual);
-        jdbc.update("""
-                update sessao
-                   set revogada_em = current_timestamp, motivo_revogacao = ?
-                 where usuario_id = ? and id <> ? and revogada_em is null
-                """, motivo, usuarioId, sessaoAtual);
+        List<UUID> ids = sessoes.buscarOutrasNaoRevogadas(usuarioId, sessaoAtual);
+        sessoes.revogarOutras(usuarioId, sessaoAtual, motivo);
         return ids;
     }
 
     public List<UUID> buscarSessoesRevogadasRecentes() {
-        return jdbc.query("""
-                select id from sessao
-                 where revogada_em >= current_timestamp - interval '15 minutes'
-                """, (rs, rowNum) -> rs.getObject("id", UUID.class));
+        return sessoes.buscarRevogadasRecentes();
     }
 
+    @Transactional
     public void atualizarExpiracaoSessao(UUID sessaoId, Instant expiraEm) {
-        jdbc.update("update sessao set expira_em = ? where id = ?",
-                Timestamp.from(expiraEm), sessaoId);
+        sessoes.atualizarExpiracao(sessaoId, expiraEm);
     }
 
+    @Transactional
     public void marcarRefreshUsado(UUID sessaoId) {
-        jdbc.update("""
-                update refresh_token set usado_em = current_timestamp
-                 where sessao_id = ? and usado_em is null
-                """, sessaoId);
+        refreshTokens.marcarUsadosDaSessao(sessaoId);
     }
 
+    @Transactional
     public void marcarRefreshUsado(String hash) {
-        jdbc.update("update refresh_token set usado_em = current_timestamp where token_hash = ?", hash);
+        refreshTokens.marcarUsado(hash);
     }
 
-    private static RefreshRegistro mapearRefresh(ResultSet rs) throws SQLException {
-        var nascimento = rs.getDate("data_nascimento");
-        Usuario usuario = new Usuario(
-                rs.getObject("id", UUID.class),
-                rs.getString("nome_usuario"),
-                rs.getString("nome"),
-                rs.getString("perfil"),
-                rs.getString("senha_hash"),
-                rs.getBoolean("deve_trocar_senha"),
-                nascimento == null ? null : nascimento.toLocalDate(),
-                rs.getString("bio"),
-                rs.getString("foto_url"),
-                rs.getObject("background_produto_id", UUID.class),
-                rs.getString("background_url"),
-                rs.getBoolean("ativo"),
-                rs.getInt("tentativas_login"),
-                instante(rs, "bloqueado_ate"));
+    private static RefreshRegistro registro(RefreshTokenEntity token) {
+        SessaoEntity sessao = token.getSessao();
+        UsuarioEntity usuario = sessao.getUsuario();
+        Usuario model = new Usuario(
+                usuario.getId(),
+                usuario.getNomeUsuario(),
+                usuario.getNome(),
+                usuario.getPerfil(),
+                usuario.getSenhaHash(),
+                usuario.isDeveTrocarSenha(),
+                usuario.getDataNascimento(),
+                usuario.getBio(),
+                usuario.getFotoCaminho(),
+                usuario.getBackgroundProdutoId(),
+                usuario.getBackgroundProduto() == null
+                        ? null : usuario.getBackgroundProduto().getImagemUrl(),
+                usuario.isAtivo(),
+                usuario.getTentativasLoginFalhas(),
+                usuario.getBloqueadoAte());
         return new RefreshRegistro(
-                rs.getObject("sessao_id", UUID.class),
-                usuario,
-                instante(rs, "refresh_expira_em"),
-                instante(rs, "usado_em"),
-                instante(rs, "sessao_expira_em"),
-                instante(rs, "revogada_em"));
-    }
-
-    private static Instant instante(ResultSet rs, String coluna) throws SQLException {
-        Timestamp valor = rs.getTimestamp(coluna);
-        return valor == null ? null : valor.toInstant();
+                sessao.getId(), model, token.getExpiraEm(), token.getUsadoEm(),
+                sessao.getExpiraEm(), sessao.getRevogadaEm());
     }
 
     public record RefreshRegistro(UUID sessaoId, Usuario usuario, Instant refreshExpiraEm,

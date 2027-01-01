@@ -5,6 +5,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import br.com.ebd2.comum.web.ErroApiException;
+import br.com.ebd2.notificacao.domain.Notificacao;
 import br.com.ebd2.notificacao.dto.EnviarMensagemRequest;
 import br.com.ebd2.notificacao.dto.NotificacaoResponse;
 import br.com.ebd2.notificacao.repository.NotificacaoRepository;
@@ -70,22 +71,29 @@ public class NotificacaoService {
         if ((referenciaTipo == null) != (referenciaId == null)) {
             throw new IllegalArgumentException("Referência deve ter tipo e identificador");
         }
-        repository.criar(destinatarioId, tipo, titulo, mensagem, referenciaTipo, referenciaId);
+        repository.save(new Notificacao(UUID.randomUUID(), destinatarioId, tipo, titulo,
+                mensagem, referenciaTipo, referenciaId));
     }
 
     @Transactional(readOnly = true)
     public List<NotificacaoResponse> listar(UUID destinatarioId) {
-        return repository.listar(destinatarioId);
+        return repository.findByDestinatarioIdOrderByCreatedAtDescIdDesc(destinatarioId).stream()
+                .map(notificacao -> new NotificacaoResponse(
+                        notificacao.getId(), notificacao.getTipo(), notificacao.getTitulo(),
+                        notificacao.getMensagem(), notificacao.getReferenciaTipo(),
+                        notificacao.getReferenciaId(), notificacao.getLidaEm() != null,
+                        notificacao.getLidaEm(), notificacao.getCreatedAt()))
+                .toList();
     }
 
     @Transactional(readOnly = true)
     public long contarNaoLidas(UUID destinatarioId) {
-        return repository.contarNaoLidas(destinatarioId);
+        return repository.countByDestinatarioIdAndLidaEmIsNull(destinatarioId);
     }
 
     @Transactional
     public void marcarLida(UUID id, UUID destinatarioId) {
-        if (!repository.marcarLida(id, destinatarioId)) {
+        if (repository.marcarLida(id, destinatarioId) == 0) {
             throw new ErroApiException(HttpStatus.NOT_FOUND, "NAO_ENCONTRADO",
                     "Notificação não encontrada");
         }

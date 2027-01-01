@@ -66,7 +66,7 @@ flowchart LR
     Cliente[Cliente web ou móvel] --> API[API REST<br/>Spring Boot]
     API --> Seguranca[Spring Security<br/>JWT e perfis]
     API --> Modulos[Controllers e Services]
-    Modulos --> Dados[Repositories / JPA / JDBC]
+    Modulos --> Dados[Spring Data JPA / Hibernate]
     Dados --> Principal[(PostgreSQL principal)]
     Dados --> Materiais[(PostgreSQL de materiais)]
     API --> Migracoes[Flyway]
@@ -74,7 +74,9 @@ flowchart LR
     Migracoes --> Materiais
 ```
 
-O `docker-compose.yml` disponibiliza o PostgreSQL local. A aplicação conecta a dois data sources — principal e materiais — que precisam usar bancos separados, pois cada um tem suas próprias migrações Flyway. Em desenvolvimento, os dois bancos podem ficar na mesma instância PostgreSQL.
+O `docker-compose.yml` disponibiliza o PostgreSQL local. A aplicação conecta a dois data sources — principal e materiais — que precisam usar bancos separados, pois cada um tem suas próprias migrações Flyway. Em desenvolvimento, os dois bancos podem ficar na mesma instância PostgreSQL. Cada banco tem seu próprio `EntityManagerFactory` e `TransactionManager`; o pool principal mantém máximo 10 conexões e o de materiais, máximo 2. O Flyway aplica primeiro as migrações principais e depois as de materiais. O Hibernate usa `ddl-auto=validate`; o esquema continua sendo controlado pelas migrações existentes.
+
+A persistência da API usa Spring Data JPA/Hibernate, sem `JdbcTemplate` ou `JdbcClient` no código de produção. Consultas nativas ficam restritas a recursos específicos do PostgreSQL ou agregações complexas, como locks explícitos, funções, `RETURNING`, JSONB, arrays, janelas e consultas sobre views. Arquivos e imagens binárias são carregados apenas para acesso individual, não em listagens.
 
 ## Demonstração
 
@@ -229,6 +231,7 @@ O conteúdo de `erros` varia conforme a validação que falhou.
 - **Banco principal**: PostgreSQL 16; URL JDBC padrão local `jdbc:postgresql://localhost:55432/ebd2`.
 - **Banco de materiais**: banco separado, configurado por `MATERIAIS_DATABASE_URL`, `MATERIAIS_DATABASE_USER` e `MATERIAIS_DATABASE_PASSWORD`.
 - **Migrações**: Flyway aplica `src/main/resources/db/migration` no banco principal e `src/main/resources/db/migration-materiais` no banco de materiais.
+- **Persistência**: Spring Data JPA/Hibernate com unidades de persistência e gerenciadores transacionais separados; Hibernate valida o schema e não o gera.
 - **Persistência de arquivos e imagens**: conteúdo binário fica no data source de materiais; registros e metadados são tratados pela API.
 
 No desenvolvimento local, o Compose mantém os dados em um volume nomeado. Para parar o contêiner sem remover os dados:

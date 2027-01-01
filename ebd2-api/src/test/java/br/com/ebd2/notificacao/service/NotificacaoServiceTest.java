@@ -2,13 +2,13 @@ package br.com.ebd2.notificacao.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.UUID;
 
 import br.com.ebd2.comum.web.ErroApiException;
+import br.com.ebd2.notificacao.domain.Notificacao;
 import br.com.ebd2.notificacao.dto.EnviarMensagemRequest;
 import br.com.ebd2.notificacao.repository.NotificacaoRepository;
 import br.com.ebd2.usuario.service.UsuarioService;
@@ -29,8 +29,7 @@ class NotificacaoServiceTest {
 
         service.enviarMensagem(new EnviarMensagemRequest(alunoId, null, "Olá!"));
 
-        verify(repository).criar(alunoId, "MENSAGEM", "Mensagem do professor",
-                "Olá!", null, null);
+        verificarNotificacao(alunoId, "MENSAGEM", "Mensagem do professor", "Olá!", null, null);
     }
 
     @Test
@@ -40,8 +39,7 @@ class NotificacaoServiceTest {
 
         service.enviarMensagem(new EnviarMensagemRequest(null, true, "Aviso"));
 
-        verify(repository).criar(ativo, "MENSAGEM", "Aviso para a turma",
-                "Aviso", null, null);
+        verificarNotificacao(ativo, "MENSAGEM", "Aviso para a turma", "Aviso", null, null);
     }
 
     @Test
@@ -64,16 +62,14 @@ class NotificacaoServiceTest {
             assertEquals(HttpStatus.BAD_REQUEST, erro.status());
             assertEquals("VALIDACAO", erro.codigo());
         }
-        verify(repository, Mockito.never()).criar(
-                Mockito.any(), Mockito.anyString(), Mockito.anyString(),
-                Mockito.anyString(), Mockito.any(), Mockito.any());
+        verify(repository, Mockito.never()).save(Mockito.any());
     }
 
     @Test
     void naoRevelaNotificacaoDeOutroDestinatario() {
         UUID notificacaoId = UUID.randomUUID();
         UUID destinatarioId = UUID.randomUUID();
-        when(repository.marcarLida(notificacaoId, destinatarioId)).thenReturn(false);
+        when(repository.marcarLida(notificacaoId, destinatarioId)).thenReturn(0);
 
         ErroApiException erro = assertThrows(ErroApiException.class,
                 () -> service.marcarLida(notificacaoId, destinatarioId));
@@ -87,7 +83,7 @@ class NotificacaoServiceTest {
     void marcaComoLidaSomentePeloIdentificadorEUsuarioAutenticado() {
         UUID notificacaoId = UUID.randomUUID();
         UUID destinatarioId = UUID.randomUUID();
-        when(repository.marcarLida(notificacaoId, destinatarioId)).thenReturn(true);
+        when(repository.marcarLida(notificacaoId, destinatarioId)).thenReturn(1);
 
         service.marcarLida(notificacaoId, destinatarioId);
 
@@ -102,7 +98,7 @@ class NotificacaoServiceTest {
         service.notificar(destinatarioId, "DRACMAS", "Dracmas recebidas", "+25: desafio",
                 "DRACMAS", referenciaId);
 
-        verify(repository).criar(destinatarioId, "DRACMAS", "Dracmas recebidas",
+        verificarNotificacao(destinatarioId, "DRACMAS", "Dracmas recebidas",
                 "+25: desafio", "DRACMAS", referenciaId);
     }
 
@@ -112,8 +108,19 @@ class NotificacaoServiceTest {
                 () -> service.notificar(UUID.randomUUID(), "DRACMAS", "Título", "Mensagem",
                         "DRACMAS", null));
 
-        verify(repository, org.mockito.Mockito.never()).criar(
-                org.mockito.ArgumentMatchers.any(), eq("DRACMAS"), eq("Título"),
-                eq("Mensagem"), eq("DRACMAS"), org.mockito.ArgumentMatchers.any());
+        verify(repository, Mockito.never()).save(Mockito.any());
+    }
+
+    private void verificarNotificacao(UUID destinatarioId, String tipo, String titulo,
+            String mensagem, String referenciaTipo, UUID referenciaId) {
+        var captor = org.mockito.ArgumentCaptor.forClass(Notificacao.class);
+        verify(repository).save(captor.capture());
+        Notificacao notificacao = captor.getValue();
+        assertEquals(destinatarioId, notificacao.getDestinatarioId());
+        assertEquals(tipo, notificacao.getTipo());
+        assertEquals(titulo, notificacao.getTitulo());
+        assertEquals(mensagem, notificacao.getMensagem());
+        assertEquals(referenciaTipo, notificacao.getReferenciaTipo());
+        assertEquals(referenciaId, notificacao.getReferenciaId());
     }
 }

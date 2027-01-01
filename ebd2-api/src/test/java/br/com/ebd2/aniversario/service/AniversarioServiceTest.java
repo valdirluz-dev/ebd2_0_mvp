@@ -47,11 +47,13 @@ class AniversarioServiceTest {
         var service = new AniversarioService(repository, parametros, notificacoes, clock);
 
         when(repository.bloquearAluno(alunoId)).thenReturn(Optional.of(
-                new AlunoAniversario(alunoId, LocalDate.of(2012, 2, 29), true)));
+                new AlunoAniversario(alunoId, LocalDate.of(2012, 2, 29), true, 0)));
         when(repository.buscarTrimestre(LocalDate.of(2027, 2, 28))).thenReturn(Optional.of(
                 new PeriodoAniversario(trimestreId, false)));
         when(repository.jaResgatou(alunoId, 2027)).thenReturn(false);
-        when(repository.estaNoTop3(alunoId)).thenReturn(false);
+        when(repository.estaNoTop3(
+                new AlunoAniversario(alunoId, LocalDate.of(2012, 2, 29), true, 0)))
+                .thenReturn(false);
         when(parametros.obter("DRACMAS_ANIVERSARIO")).thenReturn(20);
         when(repository.inserirLancamento(eq(alunoId), eq(trimestreId), eq(2027), eq(20)))
                 .thenReturn(lancamentoId);

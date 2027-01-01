@@ -11,7 +11,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.DependsOn;
 import org.springframework.context.annotation.Primary;
-import org.springframework.jdbc.core.JdbcTemplate;
 
 @Configuration
 public class MateriaisDataSourceConfig {
@@ -41,19 +40,6 @@ public class MateriaisDataSourceConfig {
         return new HikariDataSource(config);
     }
 
-    @Bean("materiaisJdbcTemplate")
-    public JdbcTemplate materiaisJdbcTemplate(
-            @Qualifier("materiaisDataSource") DataSource dataSource) {
-        return new JdbcTemplate(dataSource);
-    }
-
-    @Primary
-    @Bean("jdbcTemplate")
-    public JdbcTemplate jdbcTemplate(
-            @Qualifier("principalDataSource") DataSource dataSource) {
-        return new JdbcTemplate(dataSource);
-    }
-
     @Bean
     public Flyway principalFlyway(
             @Qualifier("principalDataSource") DataSource dataSource) {
@@ -63,6 +49,7 @@ public class MateriaisDataSourceConfig {
     }
 
     @Bean
+    @DependsOn("principalFlyway")
     public Flyway materiaisFlyway(
             @Qualifier("materiaisDataSource") DataSource dataSource) {
         Flyway flyway = criarMateriaisFlyway(dataSource);

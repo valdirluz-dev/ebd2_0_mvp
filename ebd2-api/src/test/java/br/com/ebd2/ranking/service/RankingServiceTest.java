@@ -216,6 +216,21 @@ class RankingServiceTest {
     }
 
     @Test
+    void encerrarPeriodoJaEncerradoEIdempotente() {
+        when(repository.bloquearPeriodoResultado(trimestreId))
+                .thenReturn(Optional.of(new RankingRepository.PeriodoResultado(
+                        trimestreId, "Trimestre", java.time.Instant.now())));
+
+        var resposta = service.encerrarPeriodo(trimestreId);
+
+        assertTrue(resposta.badgesConcedidos().isEmpty());
+        verify(repository, never()).arquivarResultado(
+                org.mockito.ArgumentMatchers.eq(trimestreId),
+                org.mockito.ArgumentMatchers.anyList());
+        verify(repository, never()).listarResultadoAtual(trimestreId);
+    }
+
+    @Test
     void encerraEDevolveSomenteBadgesConcedidosPelaPrimeiraVez() {
         UUID alunoModelo = UUID.randomUUID();
         UUID alunoCemPorCento = UUID.randomUUID();

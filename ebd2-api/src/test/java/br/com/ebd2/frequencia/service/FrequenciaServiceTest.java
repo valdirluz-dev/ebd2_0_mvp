@@ -167,6 +167,24 @@ class FrequenciaServiceTest {
     }
 
     @Test
+    void criterioJaLancadoNaoDuplicaCredito() {
+        UUID criterioId = UUID.randomUUID();
+        when(repository.buscarCriterioAtivo("BIBLIA"))
+                .thenReturn(Optional.of(new Criterio(criterioId, "BIBLIA", 4)));
+        when(repository.existeCriterioLancado(aulaId, alunoId, criterioId)).thenReturn(true);
+
+        ErroApiException erro = assertThrows(ErroApiException.class,
+                () -> service.lancarCriterios(aulaId,
+                        new LancarCriteriosRequest(List.of(
+                                new LancarCriteriosRequest.Lancamento(alunoId, "BIBLIA")))));
+
+        assertEquals("CRITERIO_DUPLICADO", erro.codigo());
+        verify(repository, never()).buscarFrequencia(aulaId, alunoId);
+        verify(repository, never()).inserirLancamento(
+                any(), any(), Mockito.anyInt(), any(), any(), any(), any());
+    }
+
+    @Test
     void salvarMesmaFrequenciaNaoGeraNotificacao() {
         when(repository.buscarFrequencia(aulaId, alunoId))
                 .thenReturn(Optional.of(new Frequencia(UUID.randomUUID(), "P")));
