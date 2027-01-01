@@ -12,6 +12,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -31,8 +32,12 @@ import br.com.ebd2.material.armazenamento.ArquivoNaoEncontradoException;
 import br.com.ebd2.material.armazenamento.PostgresArmazenamentoArquivo;
 import br.com.ebd2.material.armazenamento.ReconciliacaoArquivosService;
 import br.com.ebd2.material.armazenamento.ValidadorArquivoMaterial;
+import br.com.ebd2.material.armazenamento.domain.ArquivoEntity;
+import br.com.ebd2.material.armazenamento.repository.ArquivoJpaRepository;
+import br.com.ebd2.material.domain.MaterialEntity;
 import br.com.ebd2.material.dto.DadosMaterialRequest;
 import br.com.ebd2.material.repository.MaterialImagemReferenceJpaRepository;
+import br.com.ebd2.material.repository.MaterialJpaRepository;
 import br.com.ebd2.material.repository.MaterialRepository;
 import br.com.ebd2.material.repository.MaterialRepository.Material;
 import br.com.ebd2.material.service.MaterialService;
@@ -114,11 +119,13 @@ class MaterialPostgresIntegrationTest {
         assertTrue(principalJdbc.queryForObject(
                 "SELECT ativo FROM material WHERE id = ?", Boolean.class, LEGACY_LINK_ID));
 
-        repository = new MaterialRepository(principalJdbc);
-        armazenamento = new PostgresArmazenamentoArquivo(materiaisJdbc);
+        MaterialJpaRepository materialJpa = jdbcMaterialAdapter();
+        ArquivoJpaRepository arquivoJpa = jdbcArquivoAdapter();
+        repository = new MaterialRepository(materialJpa);
+        armazenamento = new PostgresArmazenamentoArquivo(arquivoJpa);
         armazenamentoImagens = armazenamentoImagemJdbc();
         reconciliacao = new ReconciliacaoArquivosService(
-                principalJdbc, materiaisJdbc, armazenamento);
+                repository, arquivoJpa, armazenamento);
         var referenciasImagem = mock(MaterialImagemReferenceJpaRepository.class);
         when(referenciasImagem.existsByPreviewUrl(anyString())).thenAnswer(invocacao ->
                 principalJdbc.queryForObject(
@@ -276,7 +283,119 @@ class MaterialPostgresIntegrationTest {
 
     private void assertViolacao(Material material) {
         assertThrows(DataIntegrityViolationException.class,
-                () -> comAtor(() -> repository.criar(material)));
+                () -> comAtor(() -> principalJdbc.update("""
+                        INSERT INTO material
+                            (id, titulo, descricao, categoria, tipo_conteudo, url,
+                             nome_arquivo, preview_url, ordem, ativo, arquivo_id)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """, material.id(), material.titulo(), material.descricao(),
+                        material.categoria().name(), material.tipoConteudo().name(),
+                        material.url(), material.nomeArquivo(), material.previewUrl(),
+                        material.ordem(), material.ativo(), material.arquivoId())));
+    }
+
+    private MaterialJpaRepository jdbcMaterialAdapter() {
+        MaterialJpaRepository jpa = mock(MaterialJpaRepository.class);
+        when(jpa.findAllByAtivoTrueOrderByOrdemAscTituloAsc()).thenAnswer(ignored ->
+                principalJdbc.query("""
+                        SELECT id, titulo, descricao, categoria, tipo_conteudo, url,
+                               nome_arquivo, preview_url, ordem, ativo, arquivo_id
+                        FROM material WHERE ativo = TRUE ORDER BY ordem, titulo
+                        """, (rs, row) -> materialEntity(rs)));
+        when(jpa.findById(org.mockito.ArgumentMatchers.any())).thenAnswer(invocation ->
+                principalJdbc.query("""
+                        SELECT id, titulo, descricao, categoria, tipo_conteudo, url,
+                               nome_arquivo, preview_url, ordem, ativo, arquivo_id
+                        FROM material WHERE id = ?
+                        """, (rs, row) -> materialEntity(rs),
+                        new Object[] {invocation.getArgument(0)})
+                        .stream().findFirst());
+        when(jpa.saveAndFlush(org.mockito.ArgumentMatchers.any())).thenAnswer(invocation -> {
+            MaterialEntity material = invocation.getArgument(0);
+            principalJdbc.update("""
+                    INSERT INTO material
+                        (id, titulo, descricao, categoria, tipo_conteudo, url,
+                         nome_arquivo, preview_url, ordem, ativo, arquivo_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT (id) DO UPDATE SET
+                        titulo = EXCLUDED.titulo, descricao = EXCLUDED.descricao,
+                        categoria = EXCLUDED.categoria, tipo_conteudo = EXCLUDED.tipo_conteudo,
+                        url = EXCLUDED.url, nome_arquivo = EXCLUDED.nome_arquivo,
+                        preview_url = EXCLUDED.preview_url, ordem = EXCLUDED.ordem,
+                        ativo = EXCLUDED.ativo, arquivo_id = EXCLUDED.arquivo_id
+                    """, material.getId(), material.getTitulo(), material.getDescricao(),
+                    material.getCategoria().name(), material.getTipoConteudo().name(),
+                    material.getUrl(), material.getNomeArquivo(), material.getPreviewUrl(),
+                    material.getOrdem(), material.isAtivo(), material.getArquivoId());
+            return material;
+        });
+        when(jpa.existsByArquivoId(org.mockito.ArgumentMatchers.any())).thenAnswer(invocation ->
+                principalJdbc.queryForObject(
+                        "SELECT EXISTS(SELECT 1 FROM material WHERE arquivo_id = ?)",
+                        Boolean.class, new Object[] {invocation.getArgument(0)}));
+        org.mockito.Mockito.doAnswer(invocation -> {
+            principalJdbc.update("DELETE FROM material WHERE id = ?",
+                    new Object[] {invocation.getArgument(0)});
+            return null;
+        }).when(jpa).deleteById(org.mockito.ArgumentMatchers.any());
+        return jpa;
+    }
+
+    private ArquivoJpaRepository jdbcArquivoAdapter() {
+        ArquivoJpaRepository jpa = mock(ArquivoJpaRepository.class);
+        when(jpa.saveAndFlush(org.mockito.ArgumentMatchers.any())).thenAnswer(invocation -> {
+            ArquivoEntity arquivo = invocation.getArgument(0);
+            materiaisJdbc.update("""
+                    INSERT INTO arquivo (id, tipo, content_type, conteudo, tamanho_bytes, sha256)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """, arquivo.getId(), arquivo.getTipo(), arquivo.getContentType(), arquivo.getConteudo(),
+                    arquivo.getTamanhoBytes(), arquivo.getSha256());
+            return arquivo;
+        });
+        when(jpa.findById(org.mockito.ArgumentMatchers.any())).thenAnswer(invocation ->
+                materiaisJdbc.query("""
+                        SELECT id, tipo, content_type, conteudo, sha256
+                        FROM arquivo WHERE id = ?
+                        """, (rs, row) -> new ArquivoEntity(
+                        rs.getObject("id", UUID.class),
+                        TipoConteudo.valueOf(rs.getString("tipo")),
+                        rs.getString("content_type"), rs.getBytes("conteudo"),
+                        rs.getString("sha256")),
+                        new Object[] {invocation.getArgument(0)}).stream().findFirst());
+        when(jpa.buscarHash(org.mockito.ArgumentMatchers.any())).thenAnswer(invocation ->
+                materiaisJdbc.query("SELECT sha256 FROM arquivo WHERE id = ?",
+                        (rs, row) -> rs.getString(1),
+                        new Object[] {invocation.getArgument(0)}).stream().findFirst());
+        when(jpa.buscarTamanhos(org.mockito.ArgumentMatchers.anyList())).thenAnswer(invocation -> {
+            List<UUID> ids = invocation.getArgument(0);
+            if (ids.isEmpty()) return List.of();
+            String placeholders = String.join(",", java.util.Collections.nCopies(ids.size(), "?"));
+            return materiaisJdbc.query("SELECT id, tamanho_bytes FROM arquivo WHERE id IN ("
+                    + placeholders + ")", (rs, row) -> {
+                        UUID id = rs.getObject("id", UUID.class);
+                        long tamanho = rs.getLong("tamanho_bytes");
+                        return new ArquivoJpaRepository.TamanhoArquivoProjection() {
+                            @Override public UUID getId() { return id; }
+                            @Override public long getTamanhoBytes() { return tamanho; }
+                        };
+                    }, ids.toArray());
+        });
+        when(jpa.buscarIds()).thenAnswer(ignored ->
+                materiaisJdbc.queryForList("SELECT id FROM arquivo", UUID.class));
+        org.mockito.Mockito.doAnswer(invocation -> {
+            materiaisJdbc.update("DELETE FROM arquivo WHERE id = ?",
+                    new Object[] {invocation.getArgument(0)});
+            return null;
+        }).when(jpa).deleteById(org.mockito.ArgumentMatchers.any());
+        return jpa;
+    }
+
+    private MaterialEntity materialEntity(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return new MaterialEntity(rs.getObject("id", UUID.class), rs.getString("titulo"),
+                rs.getString("descricao"), CategoriaMaterial.valueOf(rs.getString("categoria")),
+                TipoConteudo.valueOf(rs.getString("tipo_conteudo")), rs.getString("url"),
+                rs.getString("nome_arquivo"), rs.getString("preview_url"),
+                rs.getInt("ordem"), rs.getBoolean("ativo"), rs.getObject("arquivo_id", UUID.class));
     }
 
     private ArmazenamentoImagem armazenamentoImagemJdbc() {

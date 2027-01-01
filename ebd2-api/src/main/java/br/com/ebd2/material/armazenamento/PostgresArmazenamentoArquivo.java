@@ -6,26 +6,25 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 import br.com.ebd2.material.TipoConteudo;
-import org.springframework.beans.factory.annotation.Qualifier;
+import br.com.ebd2.material.armazenamento.domain.ArquivoEntity;
+import br.com.ebd2.material.armazenamento.repository.ArquivoJpaRepository;
 import org.springframework.dao.DataAccessException;
-import org.springframework.dao.EmptyResultDataAccessException;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 @Component
 public class PostgresArmazenamentoArquivo implements ArmazenamentoArquivo {
 
-    private final JdbcTemplate jdbc;
+    private final ArquivoJpaRepository arquivos;
 
-    public PostgresArmazenamentoArquivo(
-            @Qualifier("materiaisJdbcTemplate") JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    public PostgresArmazenamentoArquivo(ArquivoJpaRepository arquivos) {
+        this.arquivos = arquivos;
     }
 
     @Override
+    @Transactional(transactionManager = "materiaisTransactionManager")
     public UUID salvar(TipoConteudo tipo, byte[] conteudo) {
         try {
             UUID id = UUID.randomUUID();
@@ -36,10 +35,7 @@ public class PostgresArmazenamentoArquivo implements ArmazenamentoArquivo {
                 case LINK -> throw new IllegalArgumentException(
                         "Conteúdo LINK não pode ser armazenado como arquivo");
             };
-            jdbc.update("""
-                    INSERT INTO arquivo (id, tipo, content_type, conteudo, tamanho_bytes, sha256)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                    """, id, tipo.name(), contentType, conteudo, conteudo.length, hash);
+            arquivos.saveAndFlush(new ArquivoEntity(id, tipo, contentType, conteudo, hash));
             return id;
         } catch (DataAccessException exception) {
             throw new ArmazenamentoIndisponivelException(exception);
@@ -47,13 +43,12 @@ public class PostgresArmazenamentoArquivo implements ArmazenamentoArquivo {
     }
 
     @Override
+    @Transactional(readOnly = true, transactionManager = "materiaisTransactionManager")
     public byte[] ler(UUID id) {
         try {
-            return jdbc.queryForObject(
-                    "SELECT conteudo FROM arquivo WHERE id = ?",
-                    (resultSet, rowNum) -> resultSet.getBytes("conteudo"),
-                    id);
-        } catch (EmptyResultDataAccessException exception) {
+            return arquivos.findById(id).map(ArquivoEntity::getConteudo)
+                    .orElseThrow(() -> new ArquivoNaoEncontradoException(id));
+        } catch (ArquivoNaoEncontradoException exception) {
             throw new ArquivoNaoEncontradoException(id);
         } catch (DataAccessException exception) {
             throw new ArmazenamentoIndisponivelException(exception);
@@ -61,45 +56,38 @@ public class PostgresArmazenamentoArquivo implements ArmazenamentoArquivo {
     }
 
     @Override
+    @Transactional(readOnly = true, transactionManager = "materiaisTransactionManager")
     public String lerHash(UUID id) {
         try {
-            return jdbc.queryForObject(
-                    "SELECT sha256 FROM arquivo WHERE id = ?",
-                    String.class,
-                    id);
-        } catch (EmptyResultDataAccessException exception) {
-            throw new ArquivoNaoEncontradoException(id);
+            return arquivos.buscarHash(id).orElseThrow(() -> new ArquivoNaoEncontradoException(id));
+        } catch (ArquivoNaoEncontradoException exception) {
+            throw exception;
         } catch (DataAccessException exception) {
             throw new ArmazenamentoIndisponivelException(exception);
         }
     }
 
     @Override
+    @Transactional(readOnly = true, transactionManager = "materiaisTransactionManager")
     public Map<UUID, Long> tamanhos(List<UUID> ids) {
         if (ids.isEmpty()) {
             return Map.of();
         }
         try {
-            String placeholders = ids.stream().map(ignored -> "?").collect(Collectors.joining(","));
-            return jdbc.query("""
-                    SELECT id, tamanho_bytes FROM arquivo WHERE id IN (%s)
-                    """.formatted(placeholders), resultSet -> {
-                Map<UUID, Long> tamanhos = new java.util.HashMap<>();
-                while (resultSet.next()) {
-                    tamanhos.put(resultSet.getObject("id", UUID.class),
-                            resultSet.getLong("tamanho_bytes"));
-                }
-                return Map.copyOf(tamanhos);
-            }, ids.toArray());
+            return arquivos.buscarTamanhos(ids).stream().collect(
+                    java.util.stream.Collectors.toUnmodifiableMap(
+                            ArquivoJpaRepository.TamanhoArquivoProjection::getId,
+                            ArquivoJpaRepository.TamanhoArquivoProjection::getTamanhoBytes));
         } catch (DataAccessException exception) {
             throw new ArmazenamentoIndisponivelException(exception);
         }
     }
 
     @Override
+    @Transactional(transactionManager = "materiaisTransactionManager")
     public void excluir(UUID id) {
         try {
-            jdbc.update("DELETE FROM arquivo WHERE id = ?", id);
+            arquivos.deleteById(id);
         } catch (DataAccessException exception) {
             throw new ArmazenamentoIndisponivelException(exception);
         }
