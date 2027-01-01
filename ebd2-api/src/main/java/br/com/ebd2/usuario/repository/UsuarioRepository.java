@@ -155,6 +155,10 @@ public class UsuarioRepository {
                 """, nomeUsuario, bio, fotoUrl, id);
     }
 
+    public void atualizarFoto(UUID id, String fotoUrl) {
+        jdbc.update("update usuario set foto_caminho = ? where id = ?", fotoUrl, id);
+    }
+
     public void atualizarAluno(UUID id, String nome, LocalDate nascimento, String bio) {
         jdbc.update("""
                 update usuario
@@ -165,6 +169,10 @@ public class UsuarioRepository {
 
     public void removerFoto(UUID id) {
         jdbc.update("update usuario set foto_caminho = null where id = ? and perfil = 'ALUNO'", id);
+    }
+
+    public void removerMinhaFoto(UUID id) {
+        jdbc.update("update usuario set foto_caminho = null where id = ?", id);
     }
 
     public void atualizarAtivo(UUID id, boolean ativo) {

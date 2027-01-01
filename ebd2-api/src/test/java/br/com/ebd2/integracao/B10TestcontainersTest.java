@@ -3,6 +3,7 @@ package br.com.ebd2.integracao;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -26,6 +27,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+
+import javax.imageio.ImageIO;
 
 import br.com.ebd2.Ebd2ApiApplication;
 import br.com.ebd2.notificacao.service.NotificacaoService;
@@ -132,10 +135,7 @@ class B10TestcontainersTest {
 
     @Test
     void imagemEnviadaPorProfessorPodeSerBaixadaSemTokenEAlunoNaoPodeEnviar() throws Exception {
-        BufferedImage imagem = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
-        ByteArrayOutputStream pngBytes = new ByteArrayOutputStream();
-        assertTrue(javax.imageio.ImageIO.write(imagem, "png", pngBytes));
-        byte[] png = pngBytes.toByteArray();
+        byte[] png = pngValido();
         MockMultipartFile arquivo = new MockMultipartFile(
                 "arquivo", "imagem.exe", "application/octet-stream", png);
         JsonNode respostaUpload = json.readTree(mockMvc.perform(
@@ -172,6 +172,80 @@ class B10TestcontainersTest {
                 .andExpect(status().isUnsupportedMediaType())
                 .andReturn().getResponse().getContentAsString());
         assertEquals("IMAGEM_INVALIDA", erroImagem.get("codigo").asString());
+    }
+
+    @Test
+    void usuarioPodeAtualizarEExcluirSuaFotoEImagensAntigasSaoLiberadas() throws Exception {
+        UUID aluno = criarAluno();
+        String tokenAluno = autenticarAluno(aluno, STUDENT_TEMP_PASSWORD);
+        String fotoUrl = null;
+        byte[] png = pngValido();
+
+        JsonNode erroPatch = resposta(api("PATCH", "/api/v1/me",
+                Map.of("fotoUrl", "https://cdn.exemplo.org/foto.png"), tokenAluno)
+                .andExpect(status().isForbidden()));
+        assertEquals("SEM_PERMISSAO", erroPatch.get("codigo").asString());
+
+        for (int envio = 0; envio < 3; envio++) {
+            MockMultipartFile arquivo = new MockMultipartFile(
+                    "arquivo", "foto.png", "image/png", png);
+            JsonNode respostaFoto = json.readTree(mockMvc.perform(
+                    multipart("/api/v1/me/foto").file(arquivo)
+                            .with(request -> {
+                                request.setMethod("PUT");
+                                return request;
+                            })
+                            .header("Authorization", "Bearer " + tokenAluno))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString());
+            String novaFotoUrl = respostaFoto.get("fotoUrl").asString();
+            assertNotEquals(fotoUrl, novaFotoUrl);
+            fotoUrl = novaFotoUrl;
+        }
+        String fotoFinal = fotoUrl;
+
+        assertEquals(1, materiaisJdbc.queryForObject(
+                "select count(*) from imagem where enviado_por = ?", Integer.class, aluno));
+        JsonNode me = resposta(api("GET", "/api/v1/me", null, tokenAluno)
+                .andExpect(status().isOk()));
+        assertEquals(fotoFinal, me.get("fotoUrl").asString());
+        JsonNode perfil = resposta(api("GET", "/api/v1/perfis/" + aluno, null, tokenAluno)
+                .andExpect(status().isOk()));
+        assertEquals(fotoFinal, perfil.get("fotoUrl").asString());
+        JsonNode ranking = resposta(api("GET", "/api/v1/rankings/dracmas", null, null)
+                .andExpect(status().isOk()));
+        boolean fotoNoRanking = false;
+        for (JsonNode item : ranking.get("itens")) {
+            if (aluno.toString().equals(item.get("alunoId").asString())
+                    && fotoFinal.equals(item.get("fotoUrl").asString())) {
+                fotoNoRanking = true;
+                break;
+            }
+        }
+        assertTrue(fotoNoRanking);
+
+        api("DELETE", "/api/v1/me/foto", null, tokenAluno).andExpect(status().isNoContent());
+        assertEquals(0, materiaisJdbc.queryForObject(
+                "select count(*) from imagem where enviado_por = ?", Integer.class, aluno));
+        JsonNode meSemFoto = resposta(api("GET", "/api/v1/me", null, tokenAluno)
+                .andExpect(status().isOk()));
+        assertTrue(meSemFoto.get("fotoUrl").isNull());
+
+        MockMultipartFile fotoParaModeracao = new MockMultipartFile(
+                "arquivo", "foto.png", "image/png", png);
+        mockMvc.perform(multipart("/api/v1/me/foto").file(fotoParaModeracao)
+                .with(request -> {
+                    request.setMethod("PUT");
+                    return request;
+                })
+                .header("Authorization", "Bearer " + tokenAluno))
+                .andExpect(status().isOk());
+        assertEquals(1, materiaisJdbc.queryForObject(
+                "select count(*) from imagem where enviado_por = ?", Integer.class, aluno));
+        api("DELETE", "/api/v1/alunos/" + aluno + "/foto", null, professorToken)
+                .andExpect(status().isNoContent());
+        assertEquals(0, materiaisJdbc.queryForObject(
+                "select count(*) from imagem where enviado_por = ?", Integer.class, aluno));
     }
 
     @BeforeEach
@@ -1314,6 +1388,13 @@ class B10TestcontainersTest {
 
     private JsonNode resposta(ResultActions response) throws Exception {
         return json.readTree(response.andReturn().getResponse().getContentAsString());
+    }
+
+    private byte[] pngValido() throws Exception {
+        BufferedImage imagem = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+        ByteArrayOutputStream png = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(imagem, "png", png));
+        return png.toByteArray();
     }
 
     private JsonNode respostaComStatus(ResultActions response, int esperado) throws Exception {

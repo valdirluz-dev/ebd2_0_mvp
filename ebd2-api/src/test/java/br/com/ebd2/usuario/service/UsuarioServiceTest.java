@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -14,10 +16,12 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.springframework.mock.web.MockMultipartFile;
 import br.com.ebd2.comum.security.RevokedSessionRegistry;
 import br.com.ebd2.comum.security.UsuarioLogado;
 import br.com.ebd2.comum.security.UsuarioPrincipal;
 import br.com.ebd2.comum.web.ErroApiException;
+import br.com.ebd2.imagem.service.ImagemService;
 import br.com.ebd2.ranking.service.RankingService;
 import br.com.ebd2.badge.repository.BadgeRepository;
 import br.com.ebd2.usuario.dto.PatchMeRequest;
@@ -35,12 +39,13 @@ class UsuarioServiceTest {
             org.mockito.Mockito.mock(RevokedSessionRegistry.class);
     private final RankingService ranking = org.mockito.Mockito.mock(RankingService.class);
     private final BadgeRepository badges = org.mockito.Mockito.mock(BadgeRepository.class);
+    private final ImagemService imagens = org.mockito.Mockito.mock(ImagemService.class);
     private final JsonMapper jsonMapper = JsonMapper.builder().build();
     private UsuarioService service;
 
     @BeforeEach
     void setUp() {
-        service = new UsuarioService(usuarios, writes, revokedSessions, ranking, badges);
+        service = new UsuarioService(usuarios, writes, revokedSessions, ranking, badges, imagens);
     }
 
     @Test
@@ -94,13 +99,66 @@ class UsuarioServiceTest {
         when(usuarios.buscarPorId(id)).thenReturn(Optional.of(usuario(id)));
         PatchMeRequest request = jsonMapper.readValue(
                 "{\"fotoUrl\":\"http://exemplo.com/foto.png\"}", PatchMeRequest.class);
+        UsuarioPrincipal professor = new UsuarioPrincipal(
+                id, "professor", "PROFESSOR", UUID.randomUUID(), false);
+
+        ErroApiException erro = assertThrows(ErroApiException.class,
+                () -> UsuarioLogado.executarComo(professor,
+                        () -> service.atualizarMeuPerfil(request)));
+
+        assertEquals("VALIDACAO", erro.codigo());
+        verify(writes, never()).atualizarPerfil(id, "aluno", null, null);
+    }
+
+    @Test
+    void patchMeRejectsNewPhotoUrlFromStudentWithForbidden() throws Exception {
+        UUID id = UUID.randomUUID();
+        when(usuarios.buscarPorId(id)).thenReturn(Optional.of(usuario(id)));
+        PatchMeRequest request = jsonMapper.readValue(
+                "{\"fotoUrl\":\"https://outro.exemplo.org/foto.png\"}", PatchMeRequest.class);
 
         ErroApiException erro = assertThrows(ErroApiException.class,
                 () -> UsuarioLogado.executarComo(principal(id),
                         () -> service.atualizarMeuPerfil(request)));
 
-        assertEquals("VALIDACAO", erro.codigo());
-        verify(writes, never()).atualizarPerfil(id, "aluno", null, null);
+        assertEquals("SEM_PERMISSAO", erro.codigo());
+        verify(writes, never()).atualizarPerfil(any(), any(), any(), any());
+    }
+
+    @Test
+    void patchMeAllowsStudentToClearItsPhotoAndSchedulesRelease() throws Exception {
+        UUID id = UUID.randomUUID();
+        String fotoAtual = "https://api.exemplo.org/api/v1/imagens/"
+                + "e8c1f3a5-6d7b-4a2c-9f10-123456789abc";
+        Usuario atual = usuarioComFoto(id, fotoAtual);
+        when(usuarios.buscarPorId(id)).thenReturn(Optional.of(atual),
+                Optional.of(usuarioComFoto(id, null)));
+        PatchMeRequest request = jsonMapper.readValue("{\"fotoUrl\":null}", PatchMeRequest.class);
+
+        var response = UsuarioLogado.executarComo(principal(id),
+                () -> service.atualizarMeuPerfil(request));
+
+        assertNull(response.fotoUrl());
+        verify(writes).atualizarPerfil(id, "aluno", "Bio", null);
+        verify(imagens).liberar(fotoAtual);
+    }
+
+    @Test
+    void uploadDaFotoEDescartadoSeAtualizacaoDoUsuarioFalhar() {
+        UUID id = UUID.randomUUID();
+        String url = "https://api.exemplo.org/api/v1/imagens/"
+                + "e8c1f3a5-6d7b-4a2c-9f10-123456789abc";
+        when(usuarios.buscarPorId(id)).thenReturn(Optional.of(usuario(id)));
+        when(imagens.salvar(any(), eq(id))).thenReturn(url);
+        doThrow(new IllegalStateException("falha de persistência"))
+                .when(writes).atualizarFoto(id, url);
+        MockMultipartFile arquivo = new MockMultipartFile(
+                "arquivo", "foto.png", "image/png", new byte[] {1});
+
+        assertThrows(IllegalStateException.class, () -> service.atualizarMinhaFoto(arquivo, id));
+
+        verify(imagens).descartar(url);
+        verify(imagens, never()).liberar(any());
     }
 
     @Test
@@ -189,6 +247,11 @@ class UsuarioServiceTest {
     private Usuario usuarioComBio(UUID id, String bio) {
         return new Usuario(id, "aluno", "Nome", "ALUNO", "hash", false,
                 null, bio, "https://exemplo.com/foto.png", null, null, true, 0, null);
+    }
+
+    private Usuario usuarioComFoto(UUID id, String fotoUrl) {
+        return new Usuario(id, "aluno", "Nome", "ALUNO", "hash", false,
+                null, "Bio", fotoUrl, null, null, true, 0, null);
     }
 
     private UsuarioPrincipal principal(UUID id) {

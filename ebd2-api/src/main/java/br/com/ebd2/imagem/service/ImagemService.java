@@ -7,25 +7,36 @@ import java.util.UUID;
 import br.com.ebd2.comum.web.ErroApiException;
 import br.com.ebd2.imagem.armazenamento.ArmazenamentoImagem;
 import br.com.ebd2.imagem.armazenamento.ArmazenamentoImagem.ImagemArmazenada;
+import br.com.ebd2.imagem.armazenamento.ArmazenamentoImagemIndisponivelException;
+import br.com.ebd2.imagem.repository.ImagemRepository;
 import jakarta.annotation.PostConstruct;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 @Service
 public class ImagemService {
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(ImagemService.class);
     private static final int LIMITE_BYTES = 5 * 1024 * 1024;
     private static final int TAMANHO_URL_ID = 36;
 
     private final ArmazenamentoImagem armazenamento;
+    private final ImagemRepository imagens;
     private final String apiUrlPublica;
 
     public ImagemService(
             ArmazenamentoImagem armazenamento,
+            ImagemRepository imagens,
             @Value("${app.imagens.api-url-publica}") String apiUrlPublica) {
         this.armazenamento = armazenamento;
+        this.imagens = imagens;
         this.apiUrlPublica = apiUrlPublica;
     }
 
@@ -75,6 +86,55 @@ public class ImagemService {
 
     public ImagemArmazenada ler(UUID id) {
         return armazenamento.ler(id);
+    }
+
+    public void liberar(String url) {
+        UUID id = idProprio(url);
+        if (id == null) {
+            return;
+        }
+        if (TransactionSynchronizationManager.isActualTransactionActive()
+                && TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    liberarAgora(url, id);
+                }
+            });
+        } else {
+            liberarAgora(url, id);
+        }
+    }
+
+    public void descartar(String url) {
+        UUID id = idProprio(url);
+        if (id != null) {
+            armazenamento.excluir(id);
+        }
+    }
+
+    private void liberarAgora(String url, UUID id) {
+        try {
+            if (!imagens.urlEmUso(url)) {
+                armazenamento.excluir(id);
+            }
+        } catch (DataAccessException | ArmazenamentoImagemIndisponivelException exception) {
+            LOGGER.warn("Não foi possível liberar imagem antiga; ela permanecerá para reconciliação",
+                    exception);
+        }
+    }
+
+    private UUID idProprio(String url) {
+        String prefixo = apiUrlPublica + "/api/v1/imagens/";
+        if (url == null || !url.startsWith(prefixo)) {
+            return null;
+        }
+        try {
+            UUID id = UUID.fromString(url.substring(prefixo.length()));
+            return url.equals(prefixo + id) ? id : null;
+        } catch (IllegalArgumentException exception) {
+            return null;
+        }
     }
 
     private String identificarTipo(byte[] bytes) {

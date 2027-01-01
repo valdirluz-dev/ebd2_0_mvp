@@ -38,6 +38,11 @@ public class UsuarioWriteService {
     }
 
     @Transactional
+    public void atualizarFoto(UUID id, String fotoUrl) {
+        usuarios.atualizarFoto(id, fotoUrl);
+    }
+
+    @Transactional
     public void atualizarAluno(UUID id, String nome, LocalDate nascimento, String bio) {
         usuarios.atualizarAluno(id, nome, nascimento, bio);
     }
@@ -45,6 +50,11 @@ public class UsuarioWriteService {
     @Transactional
     public void removerFoto(UUID id) {
         usuarios.removerFoto(id);
+    }
+
+    @Transactional
+    public void removerMinhaFoto(UUID id) {
+        usuarios.removerMinhaFoto(id);
     }
 
     @Transactional

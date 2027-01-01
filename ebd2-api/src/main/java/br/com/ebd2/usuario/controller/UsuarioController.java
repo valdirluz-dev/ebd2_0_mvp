@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.UUID;
 
 import br.com.ebd2.acesso.dto.MeResponse;
+import br.com.ebd2.comum.security.UsuarioPrincipal;
 import br.com.ebd2.usuario.dto.AlunoResponse;
 import br.com.ebd2.usuario.dto.AtualizarAlunoRequest;
 import br.com.ebd2.usuario.dto.AtualizarAtivoRequest;
@@ -20,7 +21,9 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -33,6 +36,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 @Validated
 @RestController
@@ -51,6 +55,24 @@ public class UsuarioController {
     @Operation(summary = "Atualiza o perfil do usuário autenticado")
     public MeResponse atualizarMeuPerfil(@Valid @RequestBody PatchMeRequest request) {
         return usuarioService.atualizarMeuPerfil(request);
+    }
+
+    @PutMapping(path = "/me/foto", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("isAuthenticated()")
+    @SecurityRequirement(name = "bearerAuth")
+    public FotoResponse atualizarMinhaFoto(
+            @RequestParam("arquivo") MultipartFile arquivo,
+            @AuthenticationPrincipal UsuarioPrincipal usuario) {
+        return new FotoResponse(usuarioService.atualizarMinhaFoto(arquivo, usuario.id()));
+    }
+
+    @DeleteMapping("/me/foto")
+    @PreAuthorize("isAuthenticated()")
+    @SecurityRequirement(name = "bearerAuth")
+    public ResponseEntity<Void> removerMinhaFoto(
+            @AuthenticationPrincipal UsuarioPrincipal usuario) {
+        usuarioService.removerMinhaFoto(usuario.id());
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/perfis/{alunoId}")
@@ -141,5 +163,8 @@ public class UsuarioController {
     public ResponseEntity<Void> revogarSessoes(@PathVariable UUID alunoId) {
         usuarioService.revogarSessoes(alunoId);
         return ResponseEntity.noContent().build();
+    }
+
+    public record FotoResponse(String fotoUrl) {
     }
 }

@@ -7,10 +7,12 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 
 import br.com.ebd2.acesso.dto.MeResponse;
+import br.com.ebd2.comum.security.UsuarioPrincipal;
 import br.com.ebd2.comum.security.RevokedSessionRegistry;
 import br.com.ebd2.comum.security.UsuarioLogado;
 import br.com.ebd2.comum.security.UsuarioPrincipal;
 import br.com.ebd2.comum.web.ErroApiException;
+import br.com.ebd2.imagem.service.ImagemService;
 import br.com.ebd2.ranking.service.RankingService;
 import br.com.ebd2.badge.repository.BadgeRepository;
 import br.com.ebd2.usuario.dto.AlunoResponse;
@@ -21,6 +23,7 @@ import br.com.ebd2.usuario.dto.PaginaResponse;
 import br.com.ebd2.usuario.dto.PatchMeRequest;
 import br.com.ebd2.usuario.dto.PerfilPublicoResponse;
 import br.com.ebd2.usuario.dto.SenhaTemporariaRequest;
+import br.com.ebd2.usuario.model.Usuario;
 import br.com.ebd2.usuario.repository.UsuarioRepository;
 import br.com.ebd2.usuario.repository.UsuarioRepository.AlunoResumo;
 import br.com.ebd2.usuario.repository.UsuarioRepository.PerfilPublico;
@@ -29,6 +32,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 import tools.jackson.databind.JsonNode;
 
 @Service
@@ -41,15 +45,18 @@ public class UsuarioService {
     private final RevokedSessionRegistry revokedSessions;
     private final RankingService ranking;
     private final BadgeRepository badges;
+    private final ImagemService imagens;
     private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder(10);
 
     public UsuarioService(UsuarioRepository usuarios, UsuarioWriteService writes,
-            RevokedSessionRegistry revokedSessions, RankingService ranking, BadgeRepository badges) {
+            RevokedSessionRegistry revokedSessions, RankingService ranking, BadgeRepository badges,
+            ImagemService imagens) {
         this.usuarios = usuarios;
         this.writes = writes;
         this.revokedSessions = revokedSessions;
         this.ranking = ranking;
         this.badges = badges;
+        this.imagens = imagens;
     }
 
     @Transactional
@@ -76,10 +83,13 @@ public class UsuarioService {
                 ? textoOpcional(campos.get("bio"), "bio", 300)
                 : usuario.bio();
         String fotoUrl = campos.has("fotoUrl")
-                ? validarFoto(campos.get("fotoUrl"))
+                ? validarFotoDoPerfil(principal, campos.get("fotoUrl"), usuario.fotoUrl())
                 : usuario.fotoUrl();
 
         writes.atualizarPerfil(principal.id(), nomeUsuario, bio, fotoUrl);
+        if (!java.util.Objects.equals(usuario.fotoUrl(), fotoUrl)) {
+            imagens.liberar(usuario.fotoUrl());
+        }
         if (campos.has("backgroundProdutoId")) {
             JsonNode background = campos.get("backgroundProdutoId");
             UUID backgroundProdutoId = null;
@@ -105,6 +115,33 @@ public class UsuarioService {
                 atualizado.perfil(), atualizado.dataNascimento(), atualizado.bio(),
                 atualizado.fotoUrl(), atualizado.backgroundProdutoId(),
                 atualizado.backgroundUrl(), atualizado.deveTrocarSenha());
+    }
+
+    @Transactional
+    public String atualizarMinhaFoto(MultipartFile arquivo, UUID usuarioId) {
+        Usuario usuario = usuarios.buscarPorId(usuarioId)
+                .orElseThrow(() -> naoEncontrado("Usuário"));
+        String novaFotoUrl = imagens.salvar(arquivo, usuarioId);
+        try {
+            writes.atualizarFoto(usuarioId, novaFotoUrl);
+        } catch (RuntimeException exception) {
+            try {
+                imagens.descartar(novaFotoUrl);
+            } catch (RuntimeException falhaAoDescartar) {
+                exception.addSuppressed(falhaAoDescartar);
+            }
+            throw exception;
+        }
+        imagens.liberar(usuario.fotoUrl());
+        return novaFotoUrl;
+    }
+
+    @Transactional
+    public void removerMinhaFoto(UUID usuarioId) {
+        Usuario usuario = usuarios.buscarPorId(usuarioId)
+                .orElseThrow(() -> naoEncontrado("Usuário"));
+        writes.removerMinhaFoto(usuarioId);
+        imagens.liberar(usuario.fotoUrl());
     }
 
     public AlunoResponse criarAluno(CriarAlunoRequest request) {
@@ -172,8 +209,9 @@ public class UsuarioService {
     }
 
     public void removerFoto(UUID id) {
-        exigirAluno(id);
+        var aluno = usuarios.buscarAluno(id).orElseThrow(() -> naoEncontrado("Aluno"));
         writes.removerFoto(id);
+        imagens.liberar(aluno.fotoUrl());
     }
 
     public void atualizarAtivo(UUID id, boolean ativo) {
@@ -250,6 +288,19 @@ public class UsuarioService {
             throw validacao("A foto deve usar uma URL HTTPS válida");
         }
         return fotoUrl;
+    }
+
+    private String validarFotoDoPerfil(UsuarioPrincipal principal, JsonNode campo, String fotoAtual) {
+        if (!"ALUNO".equals(principal.perfil())) {
+            return validarFoto(campo);
+        }
+        if (campo == null || campo.isNull()) {
+            return null;
+        }
+        if (campo.isTextual() && campo.asString().equals(fotoAtual)) {
+            return fotoAtual;
+        }
+        throw erro(HttpStatus.FORBIDDEN, "SEM_PERMISSAO", "Acesso não permitido");
     }
 
     private void validarCamposPermitidos(JsonNode campos, List<String> permitidos) {
