@@ -1,242 +1,166 @@
 package br.com.ebd2.usuario.repository;
 
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
+import br.com.ebd2.loja.domain.ProdutoEntity;
+import br.com.ebd2.usuario.domain.BackgroundAdquiridoView;
+import br.com.ebd2.usuario.domain.UsuarioEntity;
 import br.com.ebd2.usuario.model.Usuario;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.RowMapper;
+import org.springframework.dao.EmptyResultDataAccessException;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 @Repository
+@Transactional(readOnly = true)
 public class UsuarioRepository {
 
-    private static final String COLUNAS = """
-            u.id, u.nome_usuario, u.nome, u.perfil, u.senha_hash, u.deve_trocar_senha,
-            u.data_nascimento, u.bio, u.foto_caminho as foto_url,
-            u.background_produto_id, p.imagem_url as background_url, u.ativo,
-            u.tentativas_login_falhas as tentativas_login, u.bloqueado_ate
-            """;
+    private static final String ALUNO = "ALUNO";
+    private static final String PROFESSOR = "PROFESSOR";
 
-    private static final String COLUNAS_ALUNO = """
-            id, nome_usuario, nome, data_nascimento, bio,
-            foto_caminho as foto_url, ativo, saldo_dracmas
-            """;
+    private final UsuarioJpaRepository usuarios;
+    private final BackgroundAdquiridoJpaRepository backgrounds;
 
-    private final JdbcTemplate jdbc;
-
-    public UsuarioRepository(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    public UsuarioRepository(UsuarioJpaRepository usuarios,
+            BackgroundAdquiridoJpaRepository backgrounds) {
+        this.usuarios = usuarios;
+        this.backgrounds = backgrounds;
     }
 
     public Optional<Usuario> buscarPorNomeUsuario(String nomeUsuario) {
-        return jdbc.query("select " + COLUNAS + " from usuario u left join produto p on p.id = u.background_produto_id where lower(u.nome_usuario) = lower(?)",
-                        MAPPER, nomeUsuario)
-                .stream().findFirst();
+        return usuarios.findByNomeUsuarioIgnoreCase(nomeUsuario).map(UsuarioRepository::mapear);
     }
 
     public Optional<Usuario> buscarPorId(UUID id) {
-        return jdbc.query("select " + COLUNAS + " from usuario u left join produto p on p.id = u.background_produto_id where u.id = ?", MAPPER, id)
-                .stream().findFirst();
+        return usuarios.buscarComBackground(id).map(UsuarioRepository::mapear);
     }
 
     public Optional<AlunoResumo> buscarAluno(UUID id) {
-        return jdbc.query("""
-                select %s from usuario where id = ? and perfil = 'ALUNO'
-                """.formatted(COLUNAS_ALUNO), ALUNO_MAPPER, id).stream().findFirst();
+        return usuarios.findByIdAndPerfil(id, ALUNO).map(UsuarioRepository::resumo);
     }
 
     public boolean existeAluno(UUID id) {
-        Boolean existe = jdbc.queryForObject("""
-                select exists(select 1 from usuario where id = ? and perfil = 'ALUNO')
-                """, Boolean.class, id);
-        return Boolean.TRUE.equals(existe);
+        return usuarios.existsByIdAndPerfil(id, ALUNO);
     }
 
     public List<UUID> listarIdsAlunosAtivos() {
-        return jdbc.query("""
-                select id from usuario
-                 where perfil = 'ALUNO' and ativo = true
-                 order by id
-                """, (rs, rowNum) -> rs.getObject("id", UUID.class));
+        return usuarios.listarIdsAlunosAtivos();
     }
 
     public Optional<PerfilPublico> buscarPerfilPublico(UUID id) {
-        return jdbc.query("""
-                select u.id, u.nome_usuario, u.bio, u.foto_caminho as foto_url,
-                       p.imagem_url as background_url, u.ativo
-                  from usuario u
-                  left join produto p on p.id = u.background_produto_id
-                 where u.id = ? and u.perfil = 'ALUNO'
-                """, (rs, rowNum) -> new PerfilPublico(
-                rs.getObject("id", UUID.class),
-                rs.getString("nome_usuario"),
-                rs.getString("bio"),
-                rs.getString("foto_url"),
-                rs.getString("background_url"),
-                rs.getBoolean("ativo")), id).stream().findFirst();
+        return usuarios.buscarAlunoComBackground(id).map(usuario -> new PerfilPublico(
+                usuario.getId(), usuario.getNomeUsuario(), usuario.getBio(),
+                usuario.getFotoCaminho(), imagemBackground(usuario), usuario.isAtivo()));
     }
 
     public record BackgroundAcquired(UUID produtoId, String nome, String imagemUrl) {
     }
 
     public List<BackgroundAcquired> listarBackgrounds(UUID alunoId) {
-        return jdbc.query("""
-                select produto_id, nome, imagem_url
-                  from vw_backgrounds_do_aluno
-                 where aluno_id = ?
-                 order by lower(nome), produto_id
-                """, (rs, rowNum) -> new BackgroundAcquired(
-                rs.getObject("produto_id", UUID.class),
-                rs.getString("nome"),
-                rs.getString("imagem_url")), alunoId);
+        return backgrounds.findAllByAlunoIdOrderByNomeAscProdutoIdAsc(alunoId).stream()
+                .map(background -> new BackgroundAcquired(
+                        background.getProdutoId(), background.getNome(), background.getImagemUrl()))
+                .toList();
     }
 
     public boolean alunoAdquiriuBackground(UUID alunoId, UUID produtoId) {
-        Boolean adquirido = jdbc.queryForObject("""
-                select exists (
-                    select 1
-                      from vw_backgrounds_do_aluno
-                     where aluno_id = ? and produto_id = ?
-                )
-                """, Boolean.class, alunoId, produtoId);
-        return Boolean.TRUE.equals(adquirido);
+        return backgrounds.existsByAlunoIdAndProdutoId(alunoId, produtoId);
     }
 
+    @Transactional
     public void atualizarBackground(UUID alunoId, UUID produtoId) {
-        jdbc.update("""
-                update usuario
-                   set background_produto_id = ?
-                 where id = ? and perfil = 'ALUNO'
-                """, produtoId, alunoId);
+        usuarios.atualizarBackground(alunoId, produtoId);
     }
 
     public List<AlunoResumo> listarAlunos(String busca, Boolean ativo, int limite, long deslocamento) {
-        ConsultaAlunos consulta = consultaAlunos(busca, ativo);
-        var parametros = new ArrayList<>(consulta.parametros());
-        parametros.add(limite);
-        parametros.add(deslocamento);
-        return jdbc.query("""
-                select %s from usuario %s
-                 order by lower(nome_usuario), id
-                 limit ? offset ?
-                """.formatted(COLUNAS_ALUNO, consulta.where()), ALUNO_MAPPER, parametros.toArray());
+        String termo = busca == null || busca.isBlank()
+                ? null : "%" + busca.strip().toLowerCase(Locale.ROOT) + "%";
+        int pagina = Math.toIntExact(deslocamento / limite);
+        return usuarios.listarAlunos(busca == null || busca.isBlank() ? null : busca,
+                        termo, ativo, PageRequest.of(pagina, limite))
+                .stream().map(UsuarioRepository::resumo).toList();
     }
 
     public long contarAlunos(String busca, Boolean ativo) {
-        ConsultaAlunos consulta = consultaAlunos(busca, ativo);
-        Long total = jdbc.queryForObject("select count(*) from usuario " + consulta.where(),
-                Long.class, consulta.parametros().toArray());
-        return total == null ? 0 : total;
+        String termo = busca == null || busca.isBlank()
+                ? null : "%" + busca.strip().toLowerCase(Locale.ROOT) + "%";
+        return usuarios.contarAlunos(busca == null || busca.isBlank() ? null : busca, termo, ativo);
     }
 
-    public void criarAluno(UUID id, String nomeUsuario, String nome, LocalDate nascimento, String senhaHash) {
-        jdbc.update("""
-                insert into usuario
-                    (id, nome_usuario, nome, perfil, senha_hash, deve_trocar_senha,
-                     data_nascimento, ativo, tentativas_login_falhas)
-                values (?, ?, ?, 'ALUNO', ?, true, ?, true, 0)
-                """, id, nomeUsuario, nome, senhaHash, nascimento);
+    @Transactional
+    public void criarAluno(UUID id, String nomeUsuario, String nome,
+            LocalDate nascimento, String senhaHash) {
+        usuarios.saveAndFlush(new UsuarioEntity(id, nomeUsuario, nome, ALUNO, senhaHash, nascimento));
     }
 
+    @Transactional
     public void atualizarPerfil(UUID id, String nomeUsuario, String bio, String fotoUrl) {
-        jdbc.update("""
-                update usuario
-                   set nome_usuario = ?, bio = ?, foto_caminho = ?
-                 where id = ?
-                """, nomeUsuario, bio, fotoUrl, id);
+        usuarios.atualizarPerfil(id, nomeUsuario, bio, fotoUrl);
     }
 
+    @Transactional
     public void atualizarFoto(UUID id, String fotoUrl) {
-        jdbc.update("update usuario set foto_caminho = ? where id = ?", fotoUrl, id);
+        usuarios.atualizarFoto(id, fotoUrl);
     }
 
+    @Transactional
     public void atualizarAluno(UUID id, String nome, LocalDate nascimento, String bio) {
-        jdbc.update("""
-                update usuario
-                   set nome = ?, data_nascimento = ?, bio = ?
-                 where id = ? and perfil = 'ALUNO'
-                """, nome, nascimento, bio, id);
+        usuarios.atualizarAluno(id, nome, nascimento, bio);
     }
 
+    @Transactional
     public void removerFoto(UUID id) {
-        jdbc.update("update usuario set foto_caminho = null where id = ? and perfil = 'ALUNO'", id);
+        usuarios.removerFoto(id);
     }
 
+    @Transactional
     public void removerMinhaFoto(UUID id) {
-        jdbc.update("update usuario set foto_caminho = null where id = ?", id);
+        usuarios.removerMinhaFoto(id);
     }
 
+    @Transactional
     public void atualizarAtivo(UUID id, boolean ativo) {
-        jdbc.update("update usuario set ativo = ? where id = ? and perfil = 'ALUNO'", ativo, id);
+        usuarios.atualizarAtivo(id, ativo);
     }
 
+    @Transactional
     public void atualizarSenhaTemporaria(UUID id, String senhaHash) {
-        jdbc.update("""
-                update usuario
-                   set senha_hash = ?, deve_trocar_senha = true,
-                       tentativas_login_falhas = 0, bloqueado_ate = null
-                 where id = ? and perfil = 'ALUNO'
-                """, senhaHash, id);
+        usuarios.atualizarSenhaTemporaria(id, senhaHash);
     }
 
     public boolean existeProfessor() {
-        Boolean existe = jdbc.queryForObject(
-                "select exists(select 1 from usuario where perfil = 'PROFESSOR')", Boolean.class);
-        return Boolean.TRUE.equals(existe);
+        return usuarios.existsByPerfil(PROFESSOR);
     }
 
+    @Transactional
     public void criarProfessor(UUID id, String username, String nome, String senhaHash) {
-        jdbc.update("""
-                insert into usuario
-                    (id, nome_usuario, nome, perfil, senha_hash, deve_trocar_senha,
-                     data_nascimento, ativo, tentativas_login_falhas)
-                values (?, ?, ?, 'PROFESSOR', ?, true, null, true, 0)
-                """, id, username, nome, senhaHash);
+        usuarios.saveAndFlush(new UsuarioEntity(id, username, nome, PROFESSOR, senhaHash, null));
     }
 
+    @Transactional
     public LoginFalha registrarFalhaLogin(UUID id, int maxTentativas, int bloqueioMinutos) {
-        return jdbc.queryForObject("""
-                update usuario
-                   set tentativas_login_falhas = case
-                           when bloqueado_ate is not null and bloqueado_ate <= current_timestamp then 1
-                           else tentativas_login_falhas + 1
-                       end,
-                       bloqueado_ate = case
-                           when (case
-                               when bloqueado_ate is not null and bloqueado_ate <= current_timestamp then 1
-                               else tentativas_login_falhas + 1
-                           end) >= ? then current_timestamp + (? * interval '1 minute')
-                           else null
-                       end
-                 where id = ?
-                returning tentativas_login_falhas as tentativas_login, bloqueado_ate
-                """, (rs, rowNum) -> new LoginFalha(rs.getInt("tentativas_login"), instante(rs, "bloqueado_ate")),
-                maxTentativas, bloqueioMinutos, id);
+        UsuarioJpaRepository.LoginFalhaProjection resultado = usuarios.registrarFalhaLogin(
+                        id, maxTentativas, bloqueioMinutos)
+                .orElseThrow(() -> new EmptyResultDataAccessException(1));
+        return new LoginFalha(resultado.getTentativas(), resultado.getBloqueadoAte());
     }
 
+    @Transactional
     public void zerarFalhasLogin(UUID id) {
-        jdbc.update("update usuario set tentativas_login_falhas = 0, bloqueado_ate = null where id = ?", id);
+        usuarios.zerarFalhasLogin(id);
     }
 
+    @Transactional
     public void atualizarSenha(UUID id, String senhaHash) {
-        jdbc.update("""
-                update usuario
-                   set senha_hash = ?, deve_trocar_senha = false,
-                       tentativas_login_falhas = 0, bloqueado_ate = null
-                 where id = ?
-                """, senhaHash, id);
+        usuarios.atualizarSenha(id, senhaHash);
     }
 
-    public record LoginFalha(int tentativas, java.time.Instant bloqueadoAte) {
+    public record LoginFalha(int tentativas, Instant bloqueadoAte) {
     }
 
     public record AlunoResumo(UUID id, String nomeUsuario, String nome,
@@ -247,60 +171,32 @@ public class UsuarioRepository {
             UUID id, String nomeUsuario, String bio, String fotoUrl, String backgroundUrl, boolean ativo) {
     }
 
-    private record ConsultaAlunos(String where, List<Object> parametros) {
+    private static AlunoResumo resumo(UsuarioEntity usuario) {
+        return new AlunoResumo(usuario.getId(), usuario.getNomeUsuario(), usuario.getNome(),
+                usuario.getDataNascimento(), usuario.getBio(), usuario.getFotoCaminho(),
+                usuario.isAtivo(), usuario.getSaldoDracmas());
     }
 
-    private static final RowMapper<Usuario> MAPPER = UsuarioRepository::mapear;
-    private static final RowMapper<AlunoResumo> ALUNO_MAPPER = (rs, rowNum) -> {
-        var nascimento = rs.getDate("data_nascimento");
-        return new AlunoResumo(
-                rs.getObject("id", UUID.class),
-                rs.getString("nome_usuario"),
-                rs.getString("nome"),
-                nascimento == null ? null : nascimento.toLocalDate(),
-                rs.getString("bio"),
-                rs.getString("foto_url"),
-                rs.getBoolean("ativo"),
-                rs.getInt("saldo_dracmas"));
-    };
-
-    private ConsultaAlunos consultaAlunos(String busca, Boolean ativo) {
-        StringBuilder where = new StringBuilder("where perfil = 'ALUNO'");
-        var parametros = new ArrayList<Object>();
-        if (busca != null && !busca.isBlank()) {
-            where.append(" and (lower(nome_usuario) like ? or lower(nome) like ?)");
-            String termo = "%" + busca.strip().toLowerCase(Locale.ROOT) + "%";
-            parametros.add(termo);
-            parametros.add(termo);
-        }
-        if (ativo != null) {
-            where.append(" and ativo = ?");
-            parametros.add(ativo);
-        }
-        return new ConsultaAlunos(where.toString(), parametros);
-    }
-
-    private static Usuario mapear(ResultSet rs, int rowNum) throws SQLException {
-        var nascimento = rs.getDate("data_nascimento");
+    private static Usuario mapear(UsuarioEntity usuario) {
         return new Usuario(
-                rs.getObject("id", UUID.class),
-                rs.getString("nome_usuario"),
-                rs.getString("nome"),
-                rs.getString("perfil"),
-                rs.getString("senha_hash"),
-                rs.getBoolean("deve_trocar_senha"),
-                nascimento == null ? null : nascimento.toLocalDate(),
-                rs.getString("bio"),
-                rs.getString("foto_url"),
-                rs.getObject("background_produto_id", UUID.class),
-                rs.getString("background_url"),
-                rs.getBoolean("ativo"),
-                rs.getInt("tentativas_login"),
-                instante(rs, "bloqueado_ate"));
+                usuario.getId(),
+                usuario.getNomeUsuario(),
+                usuario.getNome(),
+                usuario.getPerfil(),
+                usuario.getSenhaHash(),
+                usuario.isDeveTrocarSenha(),
+                usuario.getDataNascimento(),
+                usuario.getBio(),
+                usuario.getFotoCaminho(),
+                usuario.getBackgroundProdutoId(),
+                imagemBackground(usuario),
+                usuario.isAtivo(),
+                usuario.getTentativasLoginFalhas(),
+                usuario.getBloqueadoAte());
     }
 
-    private static Instant instante(ResultSet rs, String coluna) throws SQLException {
-        Timestamp valor = rs.getTimestamp(coluna);
-        return valor == null ? null : valor.toInstant();
+    private static String imagemBackground(UsuarioEntity usuario) {
+        ProdutoEntity background = usuario.getBackgroundProduto();
+        return background == null ? null : background.getImagemUrl();
     }
 }

@@ -32,6 +32,7 @@ import javax.imageio.ImageIO;
 import jakarta.persistence.EntityManagerFactory;
 
 import br.com.ebd2.Ebd2ApiApplication;
+import br.com.ebd2.acesso.service.AuthWriteService;
 import br.com.ebd2.badge.repository.BadgeRepository;
 import br.com.ebd2.comum.parametro.ParametroService;
 import br.com.ebd2.notificacao.service.NotificacaoService;
@@ -120,6 +121,9 @@ class B10TestcontainersTest {
 
     @Autowired
     private ParametroService parametros;
+
+    @Autowired
+    private AuthWriteService authWrites;
 
     @Autowired
     private BadgeRepository badges;
@@ -1251,6 +1255,32 @@ class B10TestcontainersTest {
     }
 
     @Test
+    void falhasDeLoginConcorrentesNaoPerdemIncrementos() throws Exception {
+        UUID aluno = criarAluno();
+        CountDownLatch inicio = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> primeiro = executor.submit(() -> {
+                registrarFalhaLoginConcorrente(inicio, aluno);
+                return null;
+            });
+            Future<?> segundo = executor.submit(() -> {
+                registrarFalhaLoginConcorrente(inicio, aluno);
+                return null;
+            });
+            inicio.countDown();
+            primeiro.get(10, TimeUnit.SECONDS);
+            segundo.get(10, TimeUnit.SECONDS);
+
+            assertEquals(2, jdbc.queryForObject(
+                    "select tentativas_login_falhas from usuario where id = ?",
+                    Integer.class, aluno));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
     void elegibilidadeDaPremiacaoDesclassificaFrequenciaBaixaEFaltaRecente() throws Exception {
         UUID frequenciaBaixa = criarAluno();
         UUID faltaRecente = criarAluno();
@@ -1545,6 +1575,12 @@ class B10TestcontainersTest {
         var response = api("POST", "/api/v1/aniversario/resgatar", null, token)
                 .andReturn().getResponse();
         return new ApiStatus(response.getStatus(), response.getContentAsString());
+    }
+
+    private void registrarFalhaLoginConcorrente(CountDownLatch inicio, UUID alunoId)
+            throws InterruptedException {
+        inicio.await();
+        authWrites.registrarFalhaLogin(alunoId, 10, 30);
     }
 
     private String autenticarAluno(UUID aluno, String senha) throws Exception {
