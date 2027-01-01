@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import br.com.ebd2.comum.web.ErroApiException;
+import br.com.ebd2.imagem.service.ImagemService;
 import br.com.ebd2.loja.dto.AtualizarProdutoRequest;
 import br.com.ebd2.loja.dto.CriarProdutoRequest;
 import br.com.ebd2.loja.dto.ProdutoResponse;
@@ -22,7 +23,8 @@ import org.springframework.http.HttpStatus;
 class ProdutoServiceTest {
 
     private final ProdutoRepository repository = Mockito.mock(ProdutoRepository.class);
-    private final ProdutoService service = new ProdutoService(repository);
+    private final ImagemService imagens = Mockito.mock(ImagemService.class);
+    private final ProdutoService service = new ProdutoService(repository, imagens);
 
     @Test
     void produtoDigitalExigeImagemHttps() {

@@ -45,6 +45,19 @@ public class PostgresArmazenamentoImagem implements ArmazenamentoImagem {
     }
 
     @Override
+    public boolean existe(UUID id) {
+        try {
+            Boolean existe = jdbc.queryForObject(
+                    "SELECT EXISTS (SELECT 1 FROM imagem WHERE id = ?)",
+                    Boolean.class,
+                    id);
+            return Boolean.TRUE.equals(existe);
+        } catch (DataAccessException exception) {
+            throw new ArmazenamentoImagemIndisponivelException(exception);
+        }
+    }
+
+    @Override
     public void excluir(UUID id) {
         try {
             jdbc.update("DELETE FROM imagem WHERE id = ?", id);

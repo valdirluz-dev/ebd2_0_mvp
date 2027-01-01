@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import br.com.ebd2.imagem.service.ImagemService;
 import br.com.ebd2.material.CategoriaMaterial;
 import br.com.ebd2.material.TipoConteudo;
 import br.com.ebd2.material.repository.MaterialRepository;
@@ -57,6 +58,7 @@ class MateriaisJdbcRoutingTest {
             context.registerBean(PostgresArmazenamentoArquivo.class);
             context.registerBean(ReconciliacaoArquivosService.class);
             context.registerBean(ValidadorArquivoMaterial.class);
+            context.registerBean(ImagemService.class, () -> mock(ImagemService.class));
             context.registerBean(MaterialService.class);
             context.refresh();
 

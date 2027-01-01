@@ -7,7 +7,7 @@ Baseline: branch `feature/prompts-api`; `./mvnw verify` passou em 01/01/2027 (15
 | I01 | Concluído | `feat(imagem): armazenamento e upload de imagens (I01)` | Migration de materiais V2; `API_URL_PUBLICA`; upload de professor e leitura pública testados. |
 | I02 | Concluído | `feat(usuario): foto própria com limpeza segura (I02)` | Upload, remoção, proteção do PATCH e limpeza pós-commit verificados. |
 | I03 | Concluído | `feat(usuario): foto do aluno definida pelo professor (I03)` | Upload e URL HTTPS; campos em listagem/detalhe e ator de auditoria verificados. |
-| I04 | Pendente | — | |
+| I04 | Concluído | `feat(imagem): validação compartilhada e liberação segura (I04)` | URLs em produtos/perfis/materiais; referências compartilhadas e preview pós-commit verificados. |
 | I05 | Pendente | — | |
 | P01 | Pendente | — | |
 | P02 | Pendente | — | |

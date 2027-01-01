@@ -1,6 +1,5 @@
 package br.com.ebd2.usuario.service;
 
-import java.net.URI;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -292,19 +291,7 @@ public class UsuarioService {
         if (fotoUrl != null && fotoUrl.length() > 255) {
             throw validacao("O campo fotoUrl deve ter até 255 caracteres");
         }
-        if (fotoUrl == null) {
-            return null;
-        }
-        URI uri;
-        try {
-            uri = URI.create(fotoUrl);
-        } catch (IllegalArgumentException exception) {
-            throw validacao("A foto deve usar uma URL HTTPS válida");
-        }
-        if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null
-                || uri.getHost().isBlank()) {
-            throw validacao("A foto deve usar uma URL HTTPS válida");
-        }
+        imagens.validarUrlImagem(fotoUrl);
         return fotoUrl;
     }
 

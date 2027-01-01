@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 import java.util.UUID;
 
 import br.com.ebd2.comum.web.ErroApiException;
+import br.com.ebd2.imagem.service.ImagemService;
 import br.com.ebd2.material.CategoriaMaterial;
 import br.com.ebd2.material.TipoConteudo;
 import br.com.ebd2.material.armazenamento.ArmazenamentoArquivo;
@@ -29,17 +30,20 @@ class MaterialServiceTest {
 
     private MaterialRepository repository;
     private ArmazenamentoArquivo armazenamento;
+    private ImagemService imagens;
     private MaterialService service;
 
     @BeforeEach
     void setUp() {
         repository = mock(MaterialRepository.class);
         armazenamento = mock(ArmazenamentoArquivo.class);
+        imagens = mock(ImagemService.class);
         service = new MaterialService(
                 repository,
                 armazenamento,
                 new ValidadorArquivoMaterial(),
-                mock(ReconciliacaoArquivosService.class));
+                mock(ReconciliacaoArquivosService.class),
+                imagens);
     }
 
     @Test
@@ -121,6 +125,24 @@ class MaterialServiceTest {
         service.criar(dados, arquivo);
 
         verify(armazenamento).salvar(TipoConteudo.PAGINA, conteudo);
+    }
+
+    @Test
+    void unchangedLegacyPreviewUrlIsNotRevalidatedOrReleased() {
+        UUID materialId = UUID.randomUUID();
+        String legacyPreviewUrl = "http://legacy.exemplo.org/preview.png";
+        Material atual = new Material(
+                materialId, "Aula em vídeo", null, CategoriaMaterial.EBOOK, TipoConteudo.LINK,
+                "https://video.exemplo.org/aula", null, legacyPreviewUrl, 0, true, null);
+        when(repository.buscar(materialId)).thenReturn(java.util.Optional.of(atual));
+        DadosMaterialRequest dados = new DadosMaterialRequest(
+                "Aula em vídeo", null, CategoriaMaterial.EBOOK, TipoConteudo.LINK,
+                atual.url(), null, legacyPreviewUrl, 0, true);
+
+        service.atualizar(materialId, dados, null);
+
+        verify(imagens, never()).validarUrlImagem(legacyPreviewUrl);
+        verify(imagens, never()).liberar(legacyPreviewUrl);
     }
 
     @Test

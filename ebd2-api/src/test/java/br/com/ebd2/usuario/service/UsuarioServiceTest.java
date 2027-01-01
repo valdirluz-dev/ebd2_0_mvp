@@ -101,6 +101,9 @@ class UsuarioServiceTest {
                 "{\"fotoUrl\":\"http://exemplo.com/foto.png\"}", PatchMeRequest.class);
         UsuarioPrincipal professor = new UsuarioPrincipal(
                 id, "professor", "PROFESSOR", UUID.randomUUID(), false);
+        doThrow(new ErroApiException(
+                org.springframework.http.HttpStatus.BAD_REQUEST, "VALIDACAO", "URL inválida"))
+                .when(imagens).validarUrlImagem("http://exemplo.com/foto.png");
 
         ErroApiException erro = assertThrows(ErroApiException.class,
                 () -> UsuarioLogado.executarComo(professor,

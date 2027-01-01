@@ -8,6 +8,8 @@ public interface ArmazenamentoImagem {
 
     ImagemArmazenada ler(UUID id);
 
+    boolean existe(UUID id);
+
     void excluir(UUID id);
 
     record ImagemArmazenada(String contentType, byte[] conteudo) {

@@ -4,9 +4,11 @@ import java.io.IOException;
 import java.net.URI;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 import br.com.ebd2.comum.web.ErroApiException;
+import br.com.ebd2.imagem.service.ImagemService;
 import br.com.ebd2.material.TipoConteudo;
 import br.com.ebd2.material.armazenamento.ArmazenamentoArquivo;
 import br.com.ebd2.material.armazenamento.ReconciliacaoArquivosService;
@@ -29,16 +31,19 @@ public class MaterialService {
     private final ArmazenamentoArquivo armazenamento;
     private final ValidadorArquivoMaterial validador;
     private final ReconciliacaoArquivosService reconciliacao;
+    private final ImagemService imagens;
 
     public MaterialService(
             MaterialRepository repository,
             ArmazenamentoArquivo armazenamento,
             ValidadorArquivoMaterial validador,
-            ReconciliacaoArquivosService reconciliacao) {
+            ReconciliacaoArquivosService reconciliacao,
+            ImagemService imagens) {
         this.repository = repository;
         this.armazenamento = armazenamento;
         this.validador = validador;
         this.reconciliacao = reconciliacao;
+        this.imagens = imagens;
     }
 
     @Transactional(readOnly = true)
@@ -53,7 +58,7 @@ public class MaterialService {
 
     @Transactional
     public MaterialResponse criar(DadosMaterialRequest dados, MultipartFile arquivo) {
-        validarMetadados(dados);
+        validarMetadados(dados, null);
         UUID arquivoId = armazenarNovoArquivo(dados, arquivo);
         Material material = criarMaterial(UUID.randomUUID(), dados, arquivoId);
         repository.criar(material);
@@ -62,11 +67,11 @@ public class MaterialService {
 
     @Transactional
     public MaterialResponse atualizar(UUID id, DadosMaterialRequest dados, MultipartFile arquivo) {
-        validarMetadados(dados);
         if (dados.tipoConteudo() == TipoConteudo.LINK && arquivo != null) {
             throw validacao("Não é permitido enviar arquivo para conteúdo LINK");
         }
         Material atual = repository.buscar(id).orElseThrow(this::naoEncontrado);
+        validarMetadados(dados, atual.previewUrl());
         UUID arquivoId = atual.arquivoId();
         UUID arquivoAnterior = atual.arquivoId();
 
@@ -80,6 +85,9 @@ public class MaterialService {
 
         Material atualizado = criarMaterial(id, dados, arquivoId);
         repository.atualizar(atualizado);
+        if (!Objects.equals(atual.previewUrl(), atualizado.previewUrl())) {
+            imagens.liberar(atual.previewUrl());
+        }
         if (arquivoAnterior != null && !arquivoAnterior.equals(arquivoId)) {
             excluirDepoisDoCommit(arquivoAnterior);
         }
@@ -90,6 +98,7 @@ public class MaterialService {
     public void excluir(UUID id) {
         Material material = repository.buscar(id).orElseThrow(this::naoEncontrado);
         repository.excluir(id);
+        imagens.liberar(material.previewUrl());
         if (material.arquivoId() != null) {
             excluirDepoisDoCommit(material.arquivoId());
         }
@@ -144,7 +153,7 @@ public class MaterialService {
         return armazenamento.salvar(dados.tipoConteudo(), conteudo);
     }
 
-    private void validarMetadados(DadosMaterialRequest dados) {
+    private void validarMetadados(DadosMaterialRequest dados, String previewAtual) {
         String url = stripOuNulo(dados.url());
         String previewUrl = stripOuNulo(dados.previewUrl());
         if (dados.tipoConteudo() == TipoConteudo.LINK) {
@@ -160,8 +169,8 @@ public class MaterialService {
                 throw validacao("nomeArquivo é obrigatório para conteúdo PDF ou PAGINA");
             }
         }
-        if (previewUrl != null) {
-            validarUrl(previewUrl, "previewUrl deve ser uma URL HTTP ou HTTPS válida");
+        if (previewUrl != null && !Objects.equals(previewUrl, previewAtual)) {
+            imagens.validarUrlImagem(previewUrl);
         }
     }
 

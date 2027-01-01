@@ -74,4 +74,34 @@ class ImagemServiceTest {
 
         verifyNoInteractions(armazenamento);
     }
+
+    @Test
+    void validaHttpsExternoEExigeQueUrlInternaExista() {
+        String url = "https://api.exemplo.org/api/v1/imagens/"
+                + "e8c1f3a5-6d7b-4a2c-9f10-123456789abc";
+        UUID id = UUID.fromString(url.substring(url.lastIndexOf('/') + 1));
+        ImagemRepository imagens = mock(ImagemRepository.class);
+        ImagemService service = new ImagemService(armazenamento, imagens, "https://api.exemplo.org");
+        when(armazenamento.existe(id)).thenReturn(true);
+
+        service.validarUrlImagem("https://cdn.exemplo.org/foto.png");
+        service.validarUrlImagem(url);
+
+        org.mockito.Mockito.verify(armazenamento).existe(id);
+    }
+
+    @Test
+    void rejeitaUrlHttpExternaEUrlInternaSemImagem() {
+        String url = "https://api.exemplo.org/api/v1/imagens/"
+                + "e8c1f3a5-6d7b-4a2c-9f10-123456789abc";
+        UUID id = UUID.fromString(url.substring(url.lastIndexOf('/') + 1));
+        ImagemRepository imagens = mock(ImagemRepository.class);
+        ImagemService service = new ImagemService(armazenamento, imagens, "https://api.exemplo.org");
+        when(armazenamento.existe(id)).thenReturn(false);
+
+        assertEquals("VALIDACAO", assertThrows(ErroApiException.class,
+                () -> service.validarUrlImagem("http://cdn.exemplo.org/foto.png")).codigo());
+        assertEquals("VALIDACAO", assertThrows(ErroApiException.class,
+                () -> service.validarUrlImagem(url)).codigo());
+    }
 }

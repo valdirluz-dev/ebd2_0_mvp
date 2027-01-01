@@ -15,12 +15,16 @@ import java.util.function.Supplier;
 
 import javax.sql.DataSource;
 
+import br.com.ebd2.comum.web.ErroApiException;
 import br.com.ebd2.material.CategoriaMaterial;
 import br.com.ebd2.material.TipoConteudo;
 import br.com.ebd2.material.armazenamento.ArquivoNaoEncontradoException;
 import br.com.ebd2.material.armazenamento.PostgresArmazenamentoArquivo;
+import br.com.ebd2.imagem.armazenamento.PostgresArmazenamentoImagem;
 import br.com.ebd2.material.armazenamento.ReconciliacaoArquivosService;
 import br.com.ebd2.material.armazenamento.ValidadorArquivoMaterial;
+import br.com.ebd2.imagem.repository.ImagemRepository;
+import br.com.ebd2.imagem.service.ImagemService;
 import br.com.ebd2.material.dto.DadosMaterialRequest;
 import br.com.ebd2.material.repository.MaterialRepository;
 import br.com.ebd2.material.repository.MaterialRepository.Material;
@@ -62,7 +66,9 @@ class MaterialPostgresIntegrationTest {
     private TransactionTemplate principalTransaction;
     private MaterialRepository repository;
     private PostgresArmazenamentoArquivo armazenamento;
+    private PostgresArmazenamentoImagem armazenamentoImagens;
     private ReconciliacaoArquivosService reconciliacao;
+    private ImagemService imagens;
     private MaterialService service;
     private Set<String> constraintsLegadas;
 
@@ -102,16 +108,20 @@ class MaterialPostgresIntegrationTest {
 
         repository = new MaterialRepository(principalJdbc);
         armazenamento = new PostgresArmazenamentoArquivo(materiaisJdbc);
+        armazenamentoImagens = new PostgresArmazenamentoImagem(materiaisJdbc);
         reconciliacao = new ReconciliacaoArquivosService(
                 principalJdbc, materiaisJdbc, armazenamento);
+        imagens = new ImagemService(armazenamentoImagens, new ImagemRepository(principalJdbc),
+                "http://localhost:8080");
         service = new MaterialService(
-                repository, armazenamento, new ValidadorArquivoMaterial(), reconciliacao);
+                repository, armazenamento, new ValidadorArquivoMaterial(), reconciliacao, imagens);
     }
 
     @BeforeEach
     void limparDados() {
         comAtor(() -> principalJdbc.update("DELETE FROM material"));
         materiaisJdbc.update("DELETE FROM arquivo");
+        materiaisJdbc.update("DELETE FROM imagem");
     }
 
     @Test
@@ -211,6 +221,41 @@ class MaterialPostgresIntegrationTest {
         assertEquals(1, reconciliacao.removerOrfaos());
         assertTrue(reconciliacao.listarOrfaos().isEmpty());
         assertThrows(ArquivoNaoEncontradoException.class, () -> armazenamento.ler(arquivoId));
+    }
+
+    @Test
+    void previewDeMaterialUsaImagemExistenteELiberaAposAtualizacao() {
+        byte[] conteudo = {
+                (byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A
+        };
+        String previewUrl = imagens.salvar(
+                new MockMultipartFile("arquivo", "preview.png", "image/png", conteudo),
+                UUID.randomUUID());
+        UUID imagemId = UUID.fromString(previewUrl.substring(previewUrl.lastIndexOf('/') + 1));
+        var link = dados(TipoConteudo.LINK, "Aula em vídeo", "https://exemplo.org/aula",
+                null, true);
+        DadosMaterialRequest comPreview = new DadosMaterialRequest(
+                link.titulo(), link.descricao(), link.categoria(), link.tipoConteudo(),
+                link.url(), link.nomeArquivo(), previewUrl, link.ordem(), link.ativo());
+        var material = comAtor(() -> service.criar(comPreview, null));
+        DadosMaterialRequest semPreview = new DadosMaterialRequest(
+                link.titulo(), link.descricao(), link.categoria(), link.tipoConteudo(),
+                link.url(), link.nomeArquivo(), null, link.ordem(), link.ativo());
+
+        comAtor(() -> service.atualizar(material.id(), semPreview, null));
+
+        assertFalse(armazenamentoImagens.existe(imagemId));
+    }
+
+    @Test
+    void rejeitaUrlDoArmazenamentoQueNaoExiste() {
+        String url = "http://localhost:8080/api/v1/imagens/"
+                + UUID.randomUUID();
+        DadosMaterialRequest dados = new DadosMaterialRequest(
+                "Aula em vídeo", null, CategoriaMaterial.EBOOK, TipoConteudo.LINK,
+                "https://exemplo.org/aula", null, url, 0, true);
+
+        assertThrows(ErroApiException.class, () -> service.criar(dados, null));
     }
 
     private void assertViolacao(Material material) {

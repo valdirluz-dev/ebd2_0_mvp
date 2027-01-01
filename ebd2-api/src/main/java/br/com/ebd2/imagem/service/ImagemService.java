@@ -113,6 +113,28 @@ public class ImagemService {
         }
     }
 
+    public void validarUrlImagem(String url) {
+        if (url == null) {
+            return;
+        }
+        UUID id = idProprio(url);
+        if (id != null) {
+            if (!armazenamento.existe(id)) {
+                throw urlImagemInvalida();
+            }
+            return;
+        }
+        URI uri;
+        try {
+            uri = URI.create(url);
+        } catch (IllegalArgumentException exception) {
+            throw urlImagemInvalida();
+        }
+        if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null) {
+            throw urlImagemInvalida();
+        }
+    }
+
     private void liberarAgora(String url, UUID id) {
         try {
             if (!imagens.urlEmUso(url)) {
@@ -172,5 +194,10 @@ public class ImagemService {
     private IllegalStateException configuracaoInvalida() {
         return new IllegalStateException(
                 "API_URL_PUBLICA deve ser uma URL HTTP(S) sem barra final e permitir URLs de imagem com até 255 caracteres");
+    }
+
+    private ErroApiException urlImagemInvalida() {
+        return new ErroApiException(HttpStatus.BAD_REQUEST,
+                "VALIDACAO", "A imagem deve usar HTTPS ou uma URL de imagem armazenada pela API");
     }
 }

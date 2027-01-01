@@ -10,5 +10,5 @@ public record CriarProdutoRequest(
         @Size(max = 500) String descricao,
         @NotBlank @Pattern(regexp = "FISICO|DIGITAL") String tipo,
         @PositiveOrZero Integer precoDracmas,
-        @Size(max = 500) @Pattern(regexp = "^https://.+") String imagemUrl) {
+        @Size(max = 500) String imagemUrl) {
 }

@@ -312,6 +312,47 @@ class B10TestcontainersTest {
                 Map.of("fotoUrl", urlExterna), professorToken).andExpect(status().isNotFound());
     }
 
+    @Test
+    void produtosAceitamUrlInternaOuExternaESoLiberamImagemSemReferencias() throws Exception {
+        JsonNode respostaUpload = json.readTree(mockMvc.perform(
+                multipart("/api/v1/imagens")
+                        .file(new MockMultipartFile(
+                                "arquivo", "produto.png", "image/png", pngValido()))
+                        .header("Authorization", "Bearer " + professorToken))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString());
+        String imagemUrl = respostaUpload.get("url").asString();
+        UUID imagemId = UUID.fromString(imagemUrl.substring(imagemUrl.lastIndexOf('/') + 1));
+
+        JsonNode primeiro = resposta(api("POST", "/api/v1/produtos",
+                corpoProduto("Imagem compartilhada A", imagemUrl), professorToken)
+                .andExpect(status().isCreated()));
+        JsonNode segundo = resposta(api("POST", "/api/v1/produtos",
+                corpoProduto("Imagem compartilhada B", imagemUrl), professorToken)
+                .andExpect(status().isCreated()));
+
+        api("PUT", "/api/v1/produtos/" + primeiro.get("id").asString(),
+                corpoAtualizarProduto("Imagem compartilhada A", null), professorToken)
+                .andExpect(status().isOk());
+        assertTrue(materiaisJdbc.queryForObject(
+                "select exists(select 1 from imagem where id = ?)", Boolean.class, imagemId));
+
+        api("PUT", "/api/v1/produtos/" + segundo.get("id").asString(),
+                corpoAtualizarProduto("Imagem compartilhada B", "https://cdn.exemplo.org/final.png"),
+                professorToken).andExpect(status().isOk());
+        assertFalse(materiaisJdbc.queryForObject(
+                "select exists(select 1 from imagem where id = ?)", Boolean.class, imagemId));
+
+        api("POST", "/api/v1/produtos",
+                corpoProduto("Imagem HTTPS externa", "https://cdn.exemplo.org/externa.png"),
+                professorToken).andExpect(status().isCreated());
+
+        JsonNode erroUrlHttp = respostaComStatus(api("POST", "/api/v1/produtos",
+                corpoProduto("Imagem HTTP recusada", "http://cdn.exemplo.org/insegura.png"),
+                professorToken), 400);
+        assertEquals("VALIDACAO", erroUrlHttp.get("codigo").asString());
+    }
+
     @BeforeEach
     void prepararProfessorETrimestre() throws Exception {
         professorToken = autenticarProfessor();
@@ -536,6 +577,24 @@ class B10TestcontainersTest {
                  order by tipo, data, id
                 """, (rs, rowNum) -> Map.entry(
                 rs.getObject("id", UUID.class), rs.getString("tipo")), domingo);
+    }
+
+    private Map<String, Object> corpoProduto(String nome, String imagemUrl) {
+        Map<String, Object> corpo = new java.util.HashMap<>();
+        corpo.put("nome", nome + " " + UUID.randomUUID().toString().substring(0, 8));
+        corpo.put("tipo", "FISICO");
+        corpo.put("precoDracmas", 0);
+        corpo.put("imagemUrl", imagemUrl);
+        return corpo;
+    }
+
+    private Map<String, Object> corpoAtualizarProduto(String nome, String imagemUrl) {
+        Map<String, Object> corpo = new java.util.HashMap<>();
+        corpo.put("nome", nome);
+        corpo.put("precoDracmas", 0);
+        corpo.put("imagemUrl", imagemUrl);
+        corpo.put("ativo", true);
+        return corpo;
     }
 
     private UUID criarProduto(String nome, String tipo, int preco) throws Exception {
