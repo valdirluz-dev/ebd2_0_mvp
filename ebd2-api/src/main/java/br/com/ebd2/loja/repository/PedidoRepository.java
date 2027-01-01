@@ -137,6 +137,73 @@ public class PedidoRepository {
         return Optional.of(montarPedido(rows));
     }
 
+    public Optional<PedidoBloqueado> bloquearPedido(UUID pedidoId) {
+        return jdbc.query("""
+                select p.id, p.status, p.total_do_pedido, p.usuario_id,
+                       exists (
+                           select 1
+                             from item_pedido i
+                             join produto pr on pr.id = i.produto_id
+                            where i.pedido_id = p.id and pr.tipo = 'DIGITAL'
+                       ) as digital
+                  from pedido p
+                 where p.id = ?
+                 for update of p
+                """, rs -> rs.next()
+                ? Optional.of(new PedidoBloqueado(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("status"),
+                        rs.getInt("total_do_pedido"),
+                        rs.getObject("usuario_id", UUID.class),
+                        rs.getBoolean("digital")))
+                : Optional.empty(), pedidoId);
+    }
+
+    public void cancelar(UUID pedidoId, String canceladoPor) {
+        jdbc.update("""
+                update pedido
+                   set status = 'CANCELADO',
+                       cancelado_por = ?,
+                       cancelado_em = now()
+                 where id = ? and status = 'FEITO'
+                """, canceladoPor, pedidoId);
+    }
+
+    public void marcarComprado(UUID pedidoId) {
+        jdbc.update("""
+                update pedido
+                   set status = 'COMPRADO'
+                 where id = ? and status = 'FEITO'
+                """, pedidoId);
+    }
+
+    public void marcarEntregue(UUID pedidoId) {
+        jdbc.update("""
+                update pedido
+                   set status = 'ENTREGUE'
+                 where id = ? and status = 'COMPRADO'
+                """, pedidoId);
+    }
+
+    public Optional<UUID> buscarTrimestrePedido(UUID pedidoId) {
+        return jdbc.query("""
+                select trimestre_id
+                  from lancamento_dracma
+                 where pedido_id = ? and origem = 'COMPRA'
+                """, rs -> rs.next()
+                ? Optional.of(rs.getObject("trimestre_id", UUID.class))
+                : Optional.empty(), pedidoId);
+    }
+
+    public void criarEstorno(UUID id, UUID pedidoId, UUID alunoId,
+            UUID trimestreId, int total, OffsetDateTime criadoEm) {
+        jdbc.update("""
+                insert into lancamento_dracma
+                    (id, origem, valor, conta_pontos, pedido_id, aluno_id, trimestre_id, created_at)
+                values (?, 'ESTORNO', ?, false, ?, ?, ?, ?)
+                """, id, total, pedidoId, alunoId, trimestreId, criadoEm);
+    }
+
     public long contarPedidos(UUID donoId, List<String> statuses, String tipo, UUID alunoId) {
         List<String> where = new ArrayList<>();
         List<Object> params = new ArrayList<>();
@@ -386,6 +453,10 @@ public class PedidoRepository {
     }
 
     public record PeriodoCompra(UUID id, boolean encerrado) {
+    }
+
+    public record PedidoBloqueado(UUID id, String status, int total,
+            UUID alunoId, boolean digital) {
     }
 
     private record PedidoDbRow(

@@ -209,6 +209,85 @@ public class PedidoService {
         return repository.consolidado(statuses);
     }
 
+    @Transactional
+    public PedidoResponse cancelar(UUID pedidoId) {
+        UsuarioPrincipal usuario = usuarioAutenticado();
+        PedidoRepository.PedidoBloqueado pedido = repository.bloquearPedido(pedidoId)
+                .orElseThrow(this::naoEncontrado);
+
+        if (!"PROFESSOR".equals(usuario.perfil()) && !pedido.alunoId().equals(usuario.id())) {
+            throw naoEncontrado();
+        }
+        if ("CANCELADO".equals(pedido.status())) {
+            throw erro(HttpStatus.CONFLICT, "PEDIDO_JA_CANCELADO",
+                    "O pedido já está cancelado");
+        }
+        if (pedido.digital() || !"FEITO".equals(pedido.status())) {
+            throw erro(HttpStatus.CONFLICT, "PEDIDO_NAO_CANCELAVEL",
+                    "Somente pedido físico em FEITO pode ser cancelado");
+        }
+
+        String canceladoPor = "PROFESSOR".equals(usuario.perfil()) ? "PROFESSOR" : "ALUNO";
+        repository.cancelar(pedidoId, canceladoPor);
+
+        if (pedido.total() > 0) {
+            UUID trimestreId = repository.buscarTrimestrePedido(pedidoId)
+                    .orElseThrow(() -> new IllegalStateException(
+                            "Pedido comprado não possui trimestre de débito"));
+            repository.criarEstorno(UUID.randomUUID(), pedidoId, pedido.alunoId(),
+                    trimestreId, pedido.total(), OffsetDateTime.now(RECIFE));
+        }
+
+        if ("PROFESSOR".equals(usuario.perfil())) {
+            notificacoes.notificar(pedido.alunoId(), "PEDIDO", "Pedido cancelado",
+                    "Seu pedido foi cancelado pelo professor.", "PEDIDO", pedidoId);
+        } else {
+            UUID professorId = repository.buscarProfessorId()
+                    .orElseThrow(() -> new IllegalStateException("Professor não encontrado"));
+            notificacoes.notificar(professorId, "PEDIDO", "Pedido cancelado",
+                    "Um pedido foi cancelado pelo aluno.", "PEDIDO", pedidoId);
+        }
+
+        return repository.buscarResposta(pedidoId)
+                .orElseThrow(() -> new IllegalStateException("Pedido cancelado não pôde ser carregado"));
+    }
+
+    @Transactional
+    public PedidoResponse marcarComprado(UUID pedidoId) {
+        usuarioProfessor();
+        PedidoRepository.PedidoBloqueado pedido = repository.bloquearPedido(pedidoId)
+                .orElseThrow(this::naoEncontrado);
+
+        if (!pedido.status().equals("FEITO") || pedido.digital()) {
+            throw erro(HttpStatus.CONFLICT, "PEDIDO_STATUS_INVALIDO",
+                    "O pedido não está em FEITO");
+        }
+
+        repository.marcarComprado(pedidoId);
+        notificacoes.notificar(pedido.alunoId(), "PEDIDO", "Pedido comprado",
+                "Seu pedido foi marcado como comprado.", "PEDIDO", pedidoId);
+        return repository.buscarResposta(pedidoId)
+                .orElseThrow(() -> new IllegalStateException("Pedido comprado não pôde ser carregado"));
+    }
+
+    @Transactional
+    public PedidoResponse marcarEntregue(UUID pedidoId) {
+        usuarioProfessor();
+        PedidoRepository.PedidoBloqueado pedido = repository.bloquearPedido(pedidoId)
+                .orElseThrow(this::naoEncontrado);
+
+        if (!pedido.status().equals("COMPRADO")) {
+            throw erro(HttpStatus.CONFLICT, "PEDIDO_STATUS_INVALIDO",
+                    "O pedido não está em COMPRADO");
+        }
+
+        repository.marcarEntregue(pedidoId);
+        notificacoes.notificar(pedido.alunoId(), "PEDIDO", "Pedido entregue",
+                "Seu pedido foi marcado como entregue.", "PEDIDO", pedidoId);
+        return repository.buscarResposta(pedidoId)
+                .orElseThrow(() -> new IllegalStateException("Pedido entregue não pôde ser carregado"));
+    }
+
     private PaginaResponse<PedidoResponse> listar(UUID donoId, String status, String tipo,
             UUID alunoId, int pagina, int tamanho) {
         if (pagina < 0 || tamanho < 1 || tamanho > 100) {
@@ -256,6 +335,23 @@ public class PedidoService {
     private ErroApiException periodoEncerrado() {
         return erro(HttpStatus.CONFLICT, "PERIODO_ENCERRADO",
                 "O trimestre atual está encerrado");
+    }
+
+    private UsuarioPrincipal usuarioAutenticado() {
+        UsuarioPrincipal usuario = UsuarioLogado.usuarioAtual();
+        if (usuario == null) {
+            throw erro(HttpStatus.UNAUTHORIZED, "TOKEN_AUSENTE_OU_INVALIDO",
+                    "Autenticação necessária");
+        }
+        return usuario;
+    }
+
+    private void usuarioProfessor() {
+        UsuarioPrincipal usuario = usuarioAutenticado();
+        if (!"PROFESSOR".equals(usuario.perfil())) {
+            throw erro(HttpStatus.FORBIDDEN, "SEM_PERMISSAO",
+                    "Apenas professores podem alterar este pedido");
+        }
     }
 
     private ErroApiException validacao(String mensagem) {

@@ -68,4 +68,25 @@ public class PedidoController {
     public PedidoResponse buscar(@PathVariable UUID id) {
         return service.buscar(id);
     }
+
+    @PostMapping("/{id}/cancelar")
+    @PreAuthorize("hasAnyRole('ALUNO', 'PROFESSOR')")
+    @SecurityRequirement(name = "bearerAuth")
+    public PedidoResponse cancelar(@PathVariable UUID id) {
+        return service.cancelar(id);
+    }
+
+    @PostMapping("/{id}/comprado")
+    @PreAuthorize("hasRole('PROFESSOR')")
+    @SecurityRequirement(name = "bearerAuth")
+    public PedidoResponse marcarComprado(@PathVariable UUID id) {
+        return service.marcarComprado(id);
+    }
+
+    @PostMapping("/{id}/entregue")
+    @PreAuthorize("hasRole('PROFESSOR')")
+    @SecurityRequirement(name = "bearerAuth")
+    public PedidoResponse marcarEntregue(@PathVariable UUID id) {
+        return service.marcarEntregue(id);
+    }
 }
