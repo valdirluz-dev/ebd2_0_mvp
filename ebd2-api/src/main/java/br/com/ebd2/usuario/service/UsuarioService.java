@@ -107,6 +107,14 @@ public class UsuarioService {
                 .orElseThrow(() -> naoEncontrado("Aluno"));
     }
 
+    public boolean existeAluno(UUID id) {
+        return usuarios.existeAluno(id);
+    }
+
+    public List<UUID> listarIdsAlunosAtivos() {
+        return usuarios.listarIdsAlunosAtivos();
+    }
+
     public AlunoResponse atualizarAluno(UUID id, AtualizarAlunoRequest request) {
         exigirAluno(id);
         writes.atualizarAluno(id, request.nome(), request.dataNascimento(), request.bio());

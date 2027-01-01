@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.UUID;
 
 import br.com.ebd2.comum.security.UsuarioPrincipal;
+import br.com.ebd2.notificacao.dto.EnviarMensagemRequest;
 import br.com.ebd2.notificacao.dto.NotificacaoContagemResponse;
 import br.com.ebd2.notificacao.dto.NotificacaoResponse;
 import br.com.ebd2.notificacao.service.NotificacaoService;
@@ -15,6 +16,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -54,6 +56,14 @@ public class NotificacaoController {
     @Operation(summary = "Marca todas as notificações como lidas")
     public ResponseEntity<Void> marcarTodasLidas(@AuthenticationPrincipal UsuarioPrincipal usuario) {
         service.marcarTodasLidas(usuario.id());
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/mensagens")
+    @PreAuthorize("hasRole('PROFESSOR')")
+    @Operation(summary = "Envia uma mensagem avulsa a um aluno ou à turma")
+    public ResponseEntity<Void> enviarMensagem(@RequestBody EnviarMensagemRequest request) {
+        service.enviarMensagem(request);
         return ResponseEntity.noContent().build();
     }
 }

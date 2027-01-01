@@ -261,6 +261,62 @@ class B10TestcontainersTest {
     }
 
     @Test
+    void professorEnviaMensagemParaAlunoEAlunoNaoPodeEnviar() throws Exception {
+        UUID aluno = criarAluno();
+        UUID outroAluno = criarAluno();
+
+        api("POST", "/api/v1/notificacoes/mensagens",
+                Map.of("destinatarioId", aluno.toString(), "mensagem", "Lembrete"),
+                professorToken).andExpect(status().isNoContent());
+
+        assertEquals(1, jdbc.queryForObject("""
+                select count(*) from notificacao
+                 where destinatario_id = ? and tipo = 'MENSAGEM'
+                   and titulo = 'Mensagem do professor' and mensagem = 'Lembrete'
+                   and referencia_tipo is null and referencia_id is null
+                """, Integer.class, aluno));
+        String alunoToken = autenticarAluno(outroAluno, STUDENT_TEMP_PASSWORD);
+        api("POST", "/api/v1/notificacoes/mensagens",
+                Map.of("destinatarioId", aluno.toString(), "mensagem", "Não autorizado"),
+                alunoToken).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void avisoParaTurmaIgnoraAlunosDesativados() throws Exception {
+        UUID ativo = criarAluno();
+        UUID inativo = criarAluno();
+        jdbc.update("update usuario set ativo = false where id = ?", inativo);
+
+        api("POST", "/api/v1/notificacoes/mensagens",
+                Map.of("turma", true, "mensagem", "Aviso geral"), professorToken)
+                .andExpect(status().isNoContent());
+
+        assertEquals(1, jdbc.queryForObject("""
+                select count(*) from notificacao
+                 where destinatario_id = ? and tipo = 'MENSAGEM'
+                   and titulo = 'Aviso para a turma' and mensagem = 'Aviso geral'
+                """, Integer.class, ativo));
+        assertEquals(0, jdbc.queryForObject("""
+                select count(*) from notificacao
+                 where destinatario_id = ? and tipo = 'MENSAGEM'
+                """, Integer.class, inativo));
+    }
+
+    @Test
+    void mensagemAvulsaValidaDestinoEConteudo() throws Exception {
+        UUID aluno = criarAluno();
+        assertCodigo(api("POST", "/api/v1/notificacoes/mensagens",
+                Map.of("destinatarioId", aluno.toString(), "turma", true, "mensagem", "Inválida"),
+                professorToken).andExpect(status().isBadRequest()), "VALIDACAO");
+        assertCodigo(api("POST", "/api/v1/notificacoes/mensagens",
+                Map.of("destinatarioId", UUID.randomUUID().toString(), "mensagem", "Olá"),
+                professorToken).andExpect(status().isNotFound()), "NAO_ENCONTRADO");
+        assertCodigo(api("POST", "/api/v1/notificacoes/mensagens",
+                Map.of("turma", true, "mensagem", "x".repeat(501)),
+                professorToken).andExpect(status().isBadRequest()), "VALIDACAO");
+    }
+
+    @Test
     void extrasTopTresTemTetoDeVinteMasDesafioNao() throws Exception {
         UUID aluno = criarAluno();
         lancarSaldoInicial(aluno, 1_000_000_000);

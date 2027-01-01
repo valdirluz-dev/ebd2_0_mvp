@@ -9,7 +9,9 @@ import static org.mockito.Mockito.when;
 import java.util.UUID;
 
 import br.com.ebd2.comum.web.ErroApiException;
+import br.com.ebd2.notificacao.dto.EnviarMensagemRequest;
 import br.com.ebd2.notificacao.repository.NotificacaoRepository;
+import br.com.ebd2.usuario.service.UsuarioService;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.http.HttpStatus;
@@ -17,7 +19,55 @@ import org.springframework.http.HttpStatus;
 class NotificacaoServiceTest {
 
     private final NotificacaoRepository repository = Mockito.mock(NotificacaoRepository.class);
-    private final NotificacaoService service = new NotificacaoService(repository);
+    private final UsuarioService usuarios = Mockito.mock(UsuarioService.class);
+    private final NotificacaoService service = new NotificacaoService(repository, usuarios);
+
+    @Test
+    void enviaMensagemDiretaParaAlunoExistente() {
+        UUID alunoId = UUID.randomUUID();
+        when(usuarios.existeAluno(alunoId)).thenReturn(true);
+
+        service.enviarMensagem(new EnviarMensagemRequest(alunoId, null, "Olá!"));
+
+        verify(repository).criar(alunoId, "MENSAGEM", "Mensagem do professor",
+                "Olá!", null, null);
+    }
+
+    @Test
+    void enviaAvisoSomenteParaAlunosAtivos() {
+        UUID ativo = UUID.randomUUID();
+        when(usuarios.listarIdsAlunosAtivos()).thenReturn(java.util.List.of(ativo));
+
+        service.enviarMensagem(new EnviarMensagemRequest(null, true, "Aviso"));
+
+        verify(repository).criar(ativo, "MENSAGEM", "Aviso para a turma",
+                "Aviso", null, null);
+    }
+
+    @Test
+    void rejeitaDestinatarioInvalidoEConteudoForaDosLimites() {
+        UUID inexistente = UUID.randomUUID();
+        when(usuarios.existeAluno(inexistente)).thenReturn(false);
+
+        ErroApiException alunoAusente = assertThrows(ErroApiException.class,
+                () -> service.enviarMensagem(new EnviarMensagemRequest(inexistente, null, "Olá")));
+        assertEquals(HttpStatus.NOT_FOUND, alunoAusente.status());
+        assertEquals("NAO_ENCONTRADO", alunoAusente.codigo());
+
+        for (EnviarMensagemRequest request : java.util.List.of(
+                new EnviarMensagemRequest(null, null, "Olá"),
+                new EnviarMensagemRequest(inexistente, true, "Olá"),
+                new EnviarMensagemRequest(null, true, ""),
+                new EnviarMensagemRequest(null, true, "x".repeat(501)))) {
+            ErroApiException erro = assertThrows(ErroApiException.class,
+                    () -> service.enviarMensagem(request));
+            assertEquals(HttpStatus.BAD_REQUEST, erro.status());
+            assertEquals("VALIDACAO", erro.codigo());
+        }
+        verify(repository, Mockito.never()).criar(
+                Mockito.any(), Mockito.anyString(), Mockito.anyString(),
+                Mockito.anyString(), Mockito.any(), Mockito.any());
+    }
 
     @Test
     void naoRevelaNotificacaoDeOutroDestinatario() {

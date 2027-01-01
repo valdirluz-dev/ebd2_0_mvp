@@ -53,6 +53,21 @@ public class UsuarioRepository {
                 """.formatted(COLUNAS_ALUNO), ALUNO_MAPPER, id).stream().findFirst();
     }
 
+    public boolean existeAluno(UUID id) {
+        Boolean existe = jdbc.queryForObject("""
+                select exists(select 1 from usuario where id = ? and perfil = 'ALUNO')
+                """, Boolean.class, id);
+        return Boolean.TRUE.equals(existe);
+    }
+
+    public List<UUID> listarIdsAlunosAtivos() {
+        return jdbc.query("""
+                select id from usuario
+                 where perfil = 'ALUNO' and ativo = true
+                 order by id
+                """, (rs, rowNum) -> rs.getObject("id", UUID.class));
+    }
+
     public Optional<PerfilPublico> buscarPerfilPublico(UUID id) {
         return jdbc.query("""
                 select id, nome_usuario, bio, foto_caminho as foto_url

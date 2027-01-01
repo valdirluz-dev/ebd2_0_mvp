@@ -5,8 +5,10 @@ import java.util.Set;
 import java.util.UUID;
 
 import br.com.ebd2.comum.web.ErroApiException;
+import br.com.ebd2.notificacao.dto.EnviarMensagemRequest;
 import br.com.ebd2.notificacao.dto.NotificacaoResponse;
 import br.com.ebd2.notificacao.repository.NotificacaoRepository;
+import br.com.ebd2.usuario.service.UsuarioService;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -19,9 +21,44 @@ public class NotificacaoService {
             "DRACMAS", "JUSTIFICATIVA", "PEDIDO", "VISITANTE", "MENSAGEM");
 
     private final NotificacaoRepository repository;
+    private final UsuarioService usuarios;
 
-    public NotificacaoService(NotificacaoRepository repository) {
+    public NotificacaoService(NotificacaoRepository repository, UsuarioService usuarios) {
         this.repository = repository;
+        this.usuarios = usuarios;
+    }
+
+    @Transactional
+    public void enviarMensagem(EnviarMensagemRequest request) {
+        if (request == null) {
+            throw validacao("O corpo da requisição é obrigatório");
+        }
+        boolean destinatarioInformado = request.destinatarioId() != null;
+        boolean turmaSelecionada = Boolean.TRUE.equals(request.turma());
+        if (destinatarioInformado == turmaSelecionada) {
+            throw validacao("Informe exatamente um destinatário ou turma=true");
+        }
+        if (request.mensagem() == null || request.mensagem().isBlank()
+                || request.mensagem().length() > 500) {
+            throw validacao("A mensagem deve conter de 1 a 500 caracteres");
+        }
+
+        List<UUID> destinatarios;
+        String titulo;
+        if (destinatarioInformado) {
+            if (!usuarios.existeAluno(request.destinatarioId())) {
+                throw new ErroApiException(HttpStatus.NOT_FOUND, "NAO_ENCONTRADO",
+                        "Aluno não encontrado");
+            }
+            destinatarios = List.of(request.destinatarioId());
+            titulo = "Mensagem do professor";
+        } else {
+            destinatarios = usuarios.listarIdsAlunosAtivos();
+            titulo = "Aviso para a turma";
+        }
+        for (UUID destinatarioId : destinatarios) {
+            notificar(destinatarioId, "MENSAGEM", titulo, request.mensagem(), null, null);
+        }
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -57,5 +94,9 @@ public class NotificacaoService {
     @Transactional
     public void marcarTodasLidas(UUID destinatarioId) {
         repository.marcarTodasLidas(destinatarioId);
+    }
+
+    private ErroApiException validacao(String mensagem) {
+        return new ErroApiException(HttpStatus.BAD_REQUEST, "VALIDACAO", mensagem);
     }
 }
