@@ -145,6 +145,16 @@ public class BadgeRepository {
         }
     }
 
+    public void concederPorCodigo(UUID alunoId, String codigo) {
+        jdbc.update("""
+                insert into aluno_badge (aluno_id, badge_id)
+                select ?, b.id
+                  from badge b
+                 where b.codigo = ?
+                on conflict (aluno_id, badge_id) do nothing
+                """, alunoId, codigo);
+    }
+
     public boolean remover(UUID alunoId, UUID badgeId) {
         int atualizadas = jdbc.update("""
                 update aluno_badge

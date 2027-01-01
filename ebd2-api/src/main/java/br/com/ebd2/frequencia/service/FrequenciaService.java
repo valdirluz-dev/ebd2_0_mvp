@@ -21,7 +21,9 @@ import br.com.ebd2.frequencia.repository.FrequenciaRepository.Aula;
 import br.com.ebd2.frequencia.repository.FrequenciaRepository.Criterio;
 import br.com.ebd2.frequencia.repository.FrequenciaRepository.Frequencia;
 import br.com.ebd2.comum.web.ErroApiException;
+import br.com.ebd2.badge.service.BadgeAutomaticoService;
 import br.com.ebd2.notificacao.service.NotificacaoService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,10 +36,18 @@ public class FrequenciaService {
 
     private final FrequenciaRepository repository;
     private final NotificacaoService notificacoes;
+    private final BadgeAutomaticoService badges;
 
     public FrequenciaService(FrequenciaRepository repository, NotificacaoService notificacoes) {
+        this(repository, notificacoes, null);
+    }
+
+    @Autowired
+    public FrequenciaService(FrequenciaRepository repository, NotificacaoService notificacoes,
+            BadgeAutomaticoService badges) {
         this.repository = repository;
         this.notificacoes = notificacoes;
+        this.badges = badges;
     }
 
     @Transactional(readOnly = true)
@@ -109,6 +119,9 @@ public class FrequenciaService {
             }
         }
         notificarLiquidoPorAluno(liquidoPorAluno, aulaId);
+        repository.alunoPresencaUnica(aulaId)
+                .ifPresent(alunoIdUnico -> badgesConceder(alunoIdUnico, "PRESENCA_UNICA"));
+        avaliarAcimaDaMediaTodos();
     }
 
     @Transactional(readOnly = true)
@@ -203,6 +216,9 @@ public class FrequenciaService {
             Criterio criterio = criterios.get(lancamento.criterio());
             repository.inserirLancamento(lancamento.alunoId(), "CRITERIO", criterio.dracmas(),
                     null, criterio.id(), aulaId, aula.trimestreId());
+            if ("AULA_MINISTRADA".equals(criterio.codigo())) {
+                badgesConceder(lancamento.alunoId(), "PROFESSOR");
+            }
         }
 
         Map<UUID, Long> liquidoPorAluno = new LinkedHashMap<>();
@@ -211,6 +227,7 @@ public class FrequenciaService {
             liquidoPorAluno.merge(lancamento.alunoId(), (long) criterio.dracmas(), Long::sum);
         }
         notificarLiquidoPorAluno(liquidoPorAluno, aulaId);
+        avaliarAcimaDaMediaLancamentos(request);
     }
 
     @Transactional(readOnly = true)
@@ -281,6 +298,32 @@ public class FrequenciaService {
                     valorComSinal + ": dracmas atualizadas nesta aula",
                     "DRACMAS",
                     aulaId);
+        }
+    }
+
+    private void badgesConceder(UUID alunoId, String codigo) {
+        if (badges != null) {
+            badges.concederPorCodigo(alunoId, codigo);
+        }
+    }
+
+    private void avaliarAcimaDaMediaTodos() {
+        if (badges == null) {
+            return;
+        }
+        for (UUID alunoId : repository.todosAlunosAtivos()) {
+            badges.avaliarAcimaDaMedia(alunoId);
+        }
+    }
+
+    private void avaliarAcimaDaMediaLancamentos(LancarCriteriosRequest request) {
+        if (badges == null) {
+            return;
+        }
+        for (UUID alunoId : request.lancamentos().stream()
+                .map(LancarCriteriosRequest.Lancamento::alunoId)
+                .collect(Collectors.toSet())) {
+            badges.avaliarAcimaDaMedia(alunoId);
         }
     }
 

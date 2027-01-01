@@ -167,10 +167,15 @@ public class RankingService {
                     distancia));
         }
 
+        boolean temGrupoComMediaPositiva = criterios.stream()
+                .anyMatch(item -> item.mediaTurma() != null
+                        && item.mediaTurma().compareTo(BigDecimal.ZERO) > 0);
         boolean acimaDaMediaEmTodos = temLancamentos
+                && temGrupoComMediaPositiva
                 && criterios.size() == 7
                 && criterios.stream()
-                        .allMatch(item -> item.situacao() == DesempenhoResponse.Situacao.ACIMA);
+                        .allMatch(item -> item.situacao() == DesempenhoResponse.Situacao.IGNORADO
+                                || item.situacao() == DesempenhoResponse.Situacao.ACIMA);
 
         DesempenhoResponse.Sugestao sugestao = null;
         if (mensagensSugestao != null) {

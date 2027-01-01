@@ -62,6 +62,37 @@ public class FrequenciaRepository {
                 (rs, rowNum) -> rs.getObject("id", UUID.class), alunoIds.toArray());
     }
 
+    public List<UUID> todosAlunosAtivos() {
+        return jdbc.query("""
+                select id
+                  from usuario
+                 where perfil = 'ALUNO' and ativo = true
+                """, (rs, rowNum) -> rs.getObject("id", UUID.class));
+    }
+
+    public Optional<UUID> alunoPresencaUnica(UUID aulaId) {
+        return jdbc.query("""
+                with ativos as (
+                    select id
+                      from usuario
+                     where perfil = 'ALUNO' and ativo = true
+                ),
+                frequencias_ativos as (
+                    select f.aluno_id, f.situacao
+                      from frequencia f
+                      join ativos a on a.id = f.aluno_id
+                     where f.aula_id = ?
+                )
+                select fa.aluno_id
+                  from frequencias_ativos fa
+                 where fa.situacao = 'P'
+                   and (select count(*) from ativos)
+                       = (select count(*) from frequencias_ativos)
+                   and (select count(*) from frequencias_ativos where situacao = 'P') = 1
+                """, (rs, rowNum) -> rs.getObject("aluno_id", UUID.class), aulaId)
+                .stream().findFirst();
+    }
+
     public List<FrequenciaAulaResponse> listarFrequenciasAula(UUID aulaId) {
         Map<UUID, FrequenciaAulaMutable> frequencias = new LinkedHashMap<>();
         jdbc.query("""

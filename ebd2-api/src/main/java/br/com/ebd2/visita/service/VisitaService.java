@@ -29,6 +29,7 @@ import br.com.ebd2.visita.repository.VisitaRepository.Visitante;
 import br.com.ebd2.visita.repository.VisitaRepository.VisitanteDecisao;
 import br.com.ebd2.visita.repository.VisitaRepository.VisitanteTrimestre;
 import br.com.ebd2.comum.parametro.ParametroService;
+import br.com.ebd2.badge.service.BadgeAutomaticoService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -42,19 +43,22 @@ public class VisitaService {
     private final UsuarioService usuarios;
     private final NotificacaoService notificacoes;
     private final ParametroService parametros;
+    private final BadgeAutomaticoService badges;
 
     public VisitaService(VisitaRepository repository, UsuarioService usuarios,
             NotificacaoService notificacoes) {
-        this(repository, usuarios, notificacoes, null);
+        this(repository, usuarios, notificacoes, null, null);
     }
 
     @Autowired
     public VisitaService(VisitaRepository repository, UsuarioService usuarios,
-            NotificacaoService notificacoes, ParametroService parametros) {
+            NotificacaoService notificacoes, ParametroService parametros,
+            BadgeAutomaticoService badges) {
         this.repository = repository;
         this.usuarios = usuarios;
         this.notificacoes = notificacoes;
         this.parametros = parametros;
+        this.badges = badges;
     }
 
     @Transactional(readOnly = true)
@@ -124,6 +128,9 @@ public class VisitaService {
             notificacoes.notificar(professorId, "VISITANTE", "Decisão de visitante pendente",
                     "O visitante atingiu " + visitas + " visitas e aguarda sua decisão.",
                     "VISITANTE", decisaoId);
+        }
+        if (badges != null) {
+            badges.avaliarAcimaDaMedia(request.alunoId());
         }
         return new VisitaResponse(visitaId, creditouDracmas, dracmas, visitas,
                 "PENDENTE".equals(decisao) ? decisaoId : null);
