@@ -1281,6 +1281,44 @@ class B10TestcontainersTest {
     }
 
     @Test
+    void refreshConcorrenteConsomeTokenUmaVezSo() throws Exception {
+        UUID aluno = criarAluno();
+        JsonNode login = resposta(api("POST", "/api/v1/auth/login",
+                Map.of("nomeUsuario", nomeUsuario(aluno), "senha", STUDENT_TEMP_PASSWORD), null)
+                .andExpect(status().isOk()));
+        String refreshToken = login.get("refreshToken").asString();
+        CountDownLatch inicio = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<ApiStatus> primeiro = executor.submit(() ->
+                    refreshConcorrente(inicio, refreshToken));
+            Future<ApiStatus> segundo = executor.submit(() ->
+                    refreshConcorrente(inicio, refreshToken));
+            inicio.countDown();
+            List<ApiStatus> respostas = List.of(
+                    primeiro.get(30, TimeUnit.SECONDS), segundo.get(30, TimeUnit.SECONDS));
+
+            assertEquals(1, respostas.stream().filter(resposta -> resposta.status() == 200).count());
+            assertEquals(1, respostas.stream().filter(resposta -> resposta.status() == 401).count());
+            ApiStatus rejeitada = respostas.stream()
+                    .filter(resposta -> resposta.status() == 401).findFirst().orElseThrow();
+            assertEquals("TOKEN_JA_USADO", json.readTree(rejeitada.body()).get("codigo").asString());
+            assertEquals(2, jdbc.queryForObject("""
+                    select count(*)
+                      from refresh_token rt join sessao s on s.id = rt.sessao_id
+                     where s.usuario_id = ?
+                    """, Integer.class, aluno));
+            assertEquals(1, jdbc.queryForObject("""
+                    select count(*) filter (where rt.usado_em is null)
+                      from refresh_token rt join sessao s on s.id = rt.sessao_id
+                     where s.usuario_id = ?
+                    """, Integer.class, aluno));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
     void elegibilidadeDaPremiacaoDesclassificaFrequenciaBaixaEFaltaRecente() throws Exception {
         UUID frequenciaBaixa = criarAluno();
         UUID faltaRecente = criarAluno();
@@ -1581,6 +1619,13 @@ class B10TestcontainersTest {
             throws InterruptedException {
         inicio.await();
         authWrites.registrarFalhaLogin(alunoId, 10, 30);
+    }
+
+    private ApiStatus refreshConcorrente(CountDownLatch inicio, String token) throws Exception {
+        inicio.await();
+        var response = api("POST", "/api/v1/auth/refresh",
+                Map.of("refreshToken", token), null).andReturn().getResponse();
+        return new ApiStatus(response.getStatus(), response.getContentAsString());
     }
 
     private String autenticarAluno(UUID aluno, String senha) throws Exception {
