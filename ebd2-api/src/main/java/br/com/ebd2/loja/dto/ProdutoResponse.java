@@ -10,5 +10,6 @@ public record ProdutoResponse(
         Integer precoDracmas,
         String situacaoPreco,
         String imagemUrl,
-        boolean ativo) {
+        boolean ativo,
+        Boolean jaAdquirido) {
 }

@@ -95,7 +95,8 @@ public class AuthService {
         return new LoginResponse(jwtService.emitir(principal), refresh.valor(), "Bearer",
                 JwtService.ACCESS_TOKEN_SECONDS,
                 new UsuarioLoginResponse(usuario.id(), usuario.nomeUsuario(), usuario.nome(),
-                        usuario.perfil(), usuario.deveTrocarSenha(), usuario.fotoUrl()));
+                        usuario.perfil(), usuario.deveTrocarSenha(), usuario.fotoUrl(),
+                        usuario.backgroundProdutoId(), usuario.backgroundUrl()));
     }
 
     public TokensResponse refresh(String valor) {
@@ -159,7 +160,8 @@ public class AuthService {
         Usuario usuario = usuarios.buscarPorId(principal.id())
                 .orElseThrow(() -> erro(HttpStatus.NOT_FOUND, "NAO_ENCONTRADO", "Usuário não encontrado"));
         return new MeResponse(usuario.id(), usuario.nomeUsuario(), usuario.nome(), usuario.perfil(),
-                usuario.dataNascimento(), usuario.bio(), usuario.fotoUrl(), usuario.deveTrocarSenha());
+                usuario.dataNascimento(), usuario.bio(), usuario.fotoUrl(),
+                usuario.backgroundProdutoId(), usuario.backgroundUrl(), usuario.deveTrocarSenha());
     }
 
     private TokensResponse tokens(UsuarioPrincipal principal, String refresh) {

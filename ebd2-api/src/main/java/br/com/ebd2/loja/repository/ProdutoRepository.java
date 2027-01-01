@@ -19,28 +19,40 @@ public class ProdutoRepository {
     }
 
     public List<ProdutoResponse> listar(String tipo, boolean incluirInativos) {
+        return listar(tipo, incluirInativos, null);
+    }
+
+    public List<ProdutoResponse> listar(String tipo, boolean incluirInativos, UUID alunoId) {
         StringBuilder sql = new StringBuilder("""
-                select id, nome, descricao, tipo, preco, imagem_url, ativo
-                  from produto
+                select p.id, p.nome, p.descricao, p.tipo, p.preco, p.imagem_url, p.ativo,
+                       case when p.tipo = 'DIGITAL' and ?::uuid is not null then exists (
+                           select 1
+                             from vw_backgrounds_do_aluno b
+                            where b.aluno_id = ?::uuid and b.produto_id = p.id
+                       ) else null end as ja_adquirido
+                  from produto p
                  where true
                 """);
         List<Object> parametros = new ArrayList<>();
+        parametros.add(alunoId);
+        parametros.add(alunoId);
         if (tipo != null) {
-            sql.append(" and tipo = ?");
+            sql.append(" and p.tipo = ?");
             parametros.add(tipo);
         }
         if (!incluirInativos) {
-            sql.append(" and ativo = true");
+            sql.append(" and p.ativo = true");
         }
-        sql.append(" order by lower(nome), id");
+        sql.append(" order by lower(p.nome), p.id");
         return jdbc.query(sql.toString(), ProdutoRepository::mapearProduto, parametros.toArray());
     }
 
     public Optional<ProdutoResponse> buscar(UUID id) {
         return jdbc.query("""
-                select id, nome, descricao, tipo, preco, imagem_url, ativo
-                  from produto
-                 where id = ?
+                select p.id, p.nome, p.descricao, p.tipo, p.preco, p.imagem_url, p.ativo,
+                       null::boolean as ja_adquirido
+                  from produto p
+                 where p.id = ?
                 """, ProdutoRepository::mapearProduto, id).stream().findFirst();
     }
 
@@ -75,6 +87,7 @@ public class ProdutoRepository {
                 preco,
                 situacaoPreco,
                 rs.getString("imagem_url"),
-                rs.getBoolean("ativo"));
+                rs.getBoolean("ativo"),
+                rs.getObject("ja_adquirido", Boolean.class));
     }
 }

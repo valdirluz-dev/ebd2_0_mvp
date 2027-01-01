@@ -13,6 +13,7 @@ import br.com.ebd2.comum.security.UsuarioPrincipal;
 import br.com.ebd2.comum.web.ErroApiException;
 import br.com.ebd2.usuario.dto.AlunoResponse;
 import br.com.ebd2.usuario.dto.AtualizarAlunoRequest;
+import br.com.ebd2.usuario.dto.BackgroundResponse;
 import br.com.ebd2.usuario.dto.CriarAlunoRequest;
 import br.com.ebd2.usuario.dto.PaginaResponse;
 import br.com.ebd2.usuario.dto.PatchMeRequest;
@@ -25,6 +26,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 
 @Service
@@ -44,13 +46,14 @@ public class UsuarioService {
         this.revokedSessions = revokedSessions;
     }
 
+    @Transactional
     public MeResponse atualizarMeuPerfil(PatchMeRequest request) {
         UsuarioPrincipal principal = exigirUsuarioLogado();
         JsonNode campos = request == null ? null : request.campos();
         if (campos == null || !campos.isObject()) {
             throw validacao("O corpo da requisição deve ser um objeto");
         }
-        validarCamposPermitidos(campos, List.of("nomeUsuario", "bio", "fotoUrl"));
+        validarCamposPermitidos(campos, List.of("nomeUsuario", "bio", "fotoUrl", "backgroundProdutoId"));
         if (campos.isEmpty()) {
             throw validacao("Informe ao menos um campo para atualizar");
         }
@@ -71,11 +74,31 @@ public class UsuarioService {
                 : usuario.fotoUrl();
 
         writes.atualizarPerfil(principal.id(), nomeUsuario, bio, fotoUrl);
+        if (campos.has("backgroundProdutoId")) {
+            JsonNode background = campos.get("backgroundProdutoId");
+            UUID backgroundProdutoId = null;
+            if (!background.isNull()) {
+                if (!background.isTextual()) {
+                    throw validacao("backgroundProdutoId deve ser UUID ou null");
+                }
+                try {
+                    backgroundProdutoId = UUID.fromString(background.textValue());
+                } catch (IllegalArgumentException exception) {
+                    throw validacao("backgroundProdutoId deve ser UUID ou null");
+                }
+                if (!usuarios.alunoAdquiriuBackground(principal.id(), backgroundProdutoId)) {
+                    throw erro(HttpStatus.CONFLICT, "BACKGROUND_NAO_ADQUIRIDO",
+                            "O background não foi adquirido pelo aluno");
+                }
+            }
+            usuarios.atualizarBackground(principal.id(), backgroundProdutoId);
+        }
         var atualizado = usuarios.buscarPorId(principal.id())
                 .orElseThrow(() -> naoEncontrado("Usuário"));
         return new MeResponse(atualizado.id(), atualizado.nomeUsuario(), atualizado.nome(),
                 atualizado.perfil(), atualizado.dataNascimento(), atualizado.bio(),
-                atualizado.fotoUrl(), atualizado.deveTrocarSenha());
+                atualizado.fotoUrl(), atualizado.backgroundProdutoId(),
+                atualizado.backgroundUrl(), atualizado.deveTrocarSenha());
     }
 
     public AlunoResponse criarAluno(CriarAlunoRequest request) {
@@ -99,7 +122,22 @@ public class UsuarioService {
         PerfilPublico perfil = usuarios.buscarPerfilPublico(id)
                 .orElseThrow(() -> naoEncontrado("Aluno"));
         return new PerfilPublicoResponse(perfil.id(), perfil.nomeUsuario(), perfil.bio(),
-                perfil.fotoUrl(), null, null);
+                perfil.fotoUrl(), perfil.backgroundUrl(), null, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<BackgroundResponse> listarBackgrounds(UUID alunoId) {
+        UsuarioPrincipal principal = exigirUsuarioLogado();
+        if (!"PROFESSOR".equals(principal.perfil()) && !principal.id().equals(alunoId)) {
+            throw erro(HttpStatus.FORBIDDEN, "SEM_PERMISSAO", "Acesso não permitido");
+        }
+        if (!usuarios.existeAluno(alunoId)) {
+            throw naoEncontrado("Aluno");
+        }
+        return usuarios.listarBackgrounds(alunoId).stream()
+                .map(background -> new BackgroundResponse(
+                        background.produtoId(), background.nome(), background.imagemUrl()))
+                .toList();
     }
 
     public AlunoResponse buscarAluno(UUID id) {
@@ -216,5 +254,9 @@ public class UsuarioService {
 
     private ErroApiException naoEncontrado(String tipo) {
         return new ErroApiException(HttpStatus.NOT_FOUND, "NAO_ENCONTRADO", tipo + " não encontrado");
+    }
+
+    private ErroApiException erro(HttpStatus status, String codigo, String mensagem) {
+        return new ErroApiException(status, codigo, mensagem);
     }
 }

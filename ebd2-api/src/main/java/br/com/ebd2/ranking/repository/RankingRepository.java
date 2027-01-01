@@ -305,12 +305,14 @@ public class RankingRepository {
                     select u.id as aluno_id,
                            u.nome_usuario,
                            u.foto_caminho as foto_url,
-                           p.valor,
+                           bp.imagem_url as background_url,
+                           pt.valor,
                            coalesce(ps.presencas, 0)::bigint as presencas,
                            (fs.aluno_id is not null
                                and coalesce(fs.percentual_frequencia, 100) < ?) as inativo
                       from usuario u
-                      join pontuacao p on p.aluno_id = u.id
+                      join pontuacao pt on pt.aluno_id = u.id
+                      left join produto bp on bp.id = u.background_produto_id
                       left join presencas_scope ps on ps.aluno_id = u.id
                       left join vw_frequencia_semestre fs
                         on fs.aluno_id = u.id
@@ -330,7 +332,7 @@ public class RankingRepository {
                            end as posicao
                       from base
                 )
-                select aluno_id, nome_usuario, foto_url, valor, presencas, inativo, posicao
+                select aluno_id, nome_usuario, foto_url, background_url, valor, presencas, inativo, posicao
                   from ranqueado
                  order by inativo, posicao nulls last, lower(nome_usuario), aluno_id
                 """.formatted(presencas, metricas);
@@ -343,6 +345,7 @@ public class RankingRepository {
                 rs.getObject("aluno_id", UUID.class),
                 rs.getString("nome_usuario"),
                 rs.getString("foto_url"),
+                rs.getString("background_url"),
                 rs.getLong("valor"),
                 rs.getLong("presencas"),
                 rs.getBoolean("inativo"),
@@ -368,6 +371,7 @@ public class RankingRepository {
             UUID alunoId,
             String nomeUsuario,
             String fotoUrl,
+            String backgroundUrl,
             long valor,
             long presencas,
             boolean inativo,

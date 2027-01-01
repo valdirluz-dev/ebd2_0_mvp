@@ -20,9 +20,10 @@ import org.springframework.stereotype.Repository;
 public class UsuarioRepository {
 
     private static final String COLUNAS = """
-            id, nome_usuario, nome, perfil, senha_hash, deve_trocar_senha,
-            data_nascimento, bio, foto_caminho as foto_url, ativo,
-            tentativas_login_falhas as tentativas_login, bloqueado_ate
+            u.id, u.nome_usuario, u.nome, u.perfil, u.senha_hash, u.deve_trocar_senha,
+            u.data_nascimento, u.bio, u.foto_caminho as foto_url,
+            u.background_produto_id, p.imagem_url as background_url, u.ativo,
+            u.tentativas_login_falhas as tentativas_login, u.bloqueado_ate
             """;
 
     private static final String COLUNAS_ALUNO = """
@@ -37,13 +38,13 @@ public class UsuarioRepository {
     }
 
     public Optional<Usuario> buscarPorNomeUsuario(String nomeUsuario) {
-        return jdbc.query("select " + COLUNAS + " from usuario where lower(nome_usuario) = lower(?)",
+        return jdbc.query("select " + COLUNAS + " from usuario u left join produto p on p.id = u.background_produto_id where lower(u.nome_usuario) = lower(?)",
                         MAPPER, nomeUsuario)
                 .stream().findFirst();
     }
 
     public Optional<Usuario> buscarPorId(UUID id) {
-        return jdbc.query("select " + COLUNAS + " from usuario where id = ?", MAPPER, id)
+        return jdbc.query("select " + COLUNAS + " from usuario u left join produto p on p.id = u.background_produto_id where u.id = ?", MAPPER, id)
                 .stream().findFirst();
     }
 
@@ -70,14 +71,51 @@ public class UsuarioRepository {
 
     public Optional<PerfilPublico> buscarPerfilPublico(UUID id) {
         return jdbc.query("""
-                select id, nome_usuario, bio, foto_caminho as foto_url
-                  from usuario
-                 where id = ? and perfil = 'ALUNO'
+                select u.id, u.nome_usuario, u.bio, u.foto_caminho as foto_url,
+                       p.imagem_url as background_url
+                  from usuario u
+                  left join produto p on p.id = u.background_produto_id
+                 where u.id = ? and u.perfil = 'ALUNO'
                 """, (rs, rowNum) -> new PerfilPublico(
                 rs.getObject("id", UUID.class),
                 rs.getString("nome_usuario"),
                 rs.getString("bio"),
-                rs.getString("foto_url")), id).stream().findFirst();
+                rs.getString("foto_url"),
+                rs.getString("background_url")), id).stream().findFirst();
+    }
+
+    public record BackgroundAcquired(UUID produtoId, String nome, String imagemUrl) {
+    }
+
+    public List<BackgroundAcquired> listarBackgrounds(UUID alunoId) {
+        return jdbc.query("""
+                select produto_id, nome, imagem_url
+                  from vw_backgrounds_do_aluno
+                 where aluno_id = ?
+                 order by lower(nome), produto_id
+                """, (rs, rowNum) -> new BackgroundAcquired(
+                rs.getObject("produto_id", UUID.class),
+                rs.getString("nome"),
+                rs.getString("imagem_url")), alunoId);
+    }
+
+    public boolean alunoAdquiriuBackground(UUID alunoId, UUID produtoId) {
+        Boolean adquirido = jdbc.queryForObject("""
+                select exists (
+                    select 1
+                      from vw_backgrounds_do_aluno
+                     where aluno_id = ? and produto_id = ?
+                )
+                """, Boolean.class, alunoId, produtoId);
+        return Boolean.TRUE.equals(adquirido);
+    }
+
+    public void atualizarBackground(UUID alunoId, UUID produtoId) {
+        jdbc.update("""
+                update usuario
+                   set background_produto_id = ?
+                 where id = ? and perfil = 'ALUNO'
+                """, produtoId, alunoId);
     }
 
     public List<AlunoResumo> listarAlunos(String busca, Boolean ativo, int limite, long deslocamento) {
@@ -196,7 +234,7 @@ public class UsuarioRepository {
             LocalDate dataNascimento, String bio, String fotoUrl, boolean ativo, int saldo) {
     }
 
-    public record PerfilPublico(UUID id, String nomeUsuario, String bio, String fotoUrl) {
+    public record PerfilPublico(UUID id, String nomeUsuario, String bio, String fotoUrl, String backgroundUrl) {
     }
 
     private record ConsultaAlunos(String where, List<Object> parametros) {
@@ -244,6 +282,8 @@ public class UsuarioRepository {
                 nascimento == null ? null : nascimento.toLocalDate(),
                 rs.getString("bio"),
                 rs.getString("foto_url"),
+                rs.getObject("background_produto_id", UUID.class),
+                rs.getString("background_url"),
                 rs.getBoolean("ativo"),
                 rs.getInt("tentativas_login"),
                 instante(rs, "bloqueado_ate"));

@@ -72,6 +72,39 @@ class UsuarioServiceTest {
     }
 
     @Test
+    void patchMeAppliesAcquiredBackground() throws Exception {
+        UUID id = UUID.randomUUID();
+        UUID backgroundId = UUID.randomUUID();
+        Usuario usuario = usuario(id);
+        when(usuarios.buscarPorId(id)).thenReturn(Optional.of(usuario));
+        when(usuarios.alunoAdquiriuBackground(id, backgroundId)).thenReturn(true);
+        PatchMeRequest request = jsonMapper.readValue(
+                "{\"backgroundProdutoId\":\"" + backgroundId + "\"}", PatchMeRequest.class);
+
+        UsuarioLogado.executarComo(principal(id),
+                () -> service.atualizarMeuPerfil(request));
+
+        verify(usuarios).atualizarBackground(id, backgroundId);
+    }
+
+    @Test
+    void patchMeRejectsUnacquiredBackground() throws Exception {
+        UUID id = UUID.randomUUID();
+        UUID backgroundId = UUID.randomUUID();
+        when(usuarios.buscarPorId(id)).thenReturn(Optional.of(usuario(id)));
+        when(usuarios.alunoAdquiriuBackground(id, backgroundId)).thenReturn(false);
+        PatchMeRequest request = jsonMapper.readValue(
+                "{\"backgroundProdutoId\":\"" + backgroundId + "\"}", PatchMeRequest.class);
+
+        ErroApiException erro = assertThrows(ErroApiException.class,
+                () -> UsuarioLogado.executarComo(principal(id),
+                        () -> service.atualizarMeuPerfil(request)));
+
+        assertEquals("BACKGROUND_NAO_ADQUIRIDO", erro.codigo());
+        verify(usuarios, never()).atualizarBackground(id, backgroundId);
+    }
+
+    @Test
     void deactivatingStudentRevokesItsSessionsImmediately() {
         UUID alunoId = UUID.randomUUID();
         UUID sessaoId = UUID.randomUUID();
@@ -108,7 +141,7 @@ class UsuarioServiceTest {
 
     private Usuario usuarioComBio(UUID id, String bio) {
         return new Usuario(id, "aluno", "Nome", "ALUNO", "hash", false,
-                null, bio, "https://exemplo.com/foto.png", true, 0, null);
+                null, bio, "https://exemplo.com/foto.png", null, null, true, 0, null);
     }
 
     private UsuarioPrincipal principal(UUID id) {

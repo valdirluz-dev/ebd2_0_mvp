@@ -23,6 +23,7 @@ public record RankingResponse(
             UUID alunoId,
             String nomeUsuario,
             String fotoUrl,
+            String backgroundUrl,
             Long valor,
             boolean destaque,
             boolean inativo) {

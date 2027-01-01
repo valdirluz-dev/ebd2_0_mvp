@@ -39,9 +39,9 @@ class ProdutoServiceTest {
     void atualizarMantemTipoDoProdutoExistente() {
         UUID id = UUID.randomUUID();
         ProdutoResponse existente = new ProdutoResponse(id, "Caderno", null, "FISICO",
-                10, "COM_PRECO", null, true);
+                10, "COM_PRECO", null, true, null);
         ProdutoResponse atualizado = new ProdutoResponse(id, "Novo caderno", null, "FISICO",
-                12, "COM_PRECO", null, false);
+                12, "COM_PRECO", null, false, null);
         when(repository.buscar(id)).thenReturn(Optional.of(existente), Optional.of(atualizado));
 
         ProdutoResponse resposta = service.atualizar(id,

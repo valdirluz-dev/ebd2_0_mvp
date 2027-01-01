@@ -14,6 +14,8 @@ public record Usuario(
         LocalDate dataNascimento,
         String bio,
         String fotoUrl,
+        UUID backgroundProdutoId,
+        String backgroundUrl,
         boolean ativo,
         int tentativasLogin,
         Instant bloqueadoAte) {

@@ -7,6 +7,7 @@ public record PerfilPublicoResponse(
         String nomeUsuario,
         String bio,
         String fotoUrl,
+        String backgroundUrl,
         Integer posicaoDracmas,
         Integer posicaoDesempenho) {
 }

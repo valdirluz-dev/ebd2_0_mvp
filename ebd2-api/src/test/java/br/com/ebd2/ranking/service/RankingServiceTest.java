@@ -46,7 +46,7 @@ class RankingServiceTest {
         prepararPeriodo();
         when(repository.listarRanking(
                 TipoRanking.DRACMAS, EscopoRanking.GERAL, trimestreId, hoje()))
-                .thenReturn(List.of(new LinhaRanking(alunoId, "aluno", null, 0, 0, true, null)));
+                .thenReturn(List.of(new LinhaRanking(alunoId, "aluno", null, null, 0, 0, true, null)));
 
         var resposta = service.rankingDracmas(null);
 
@@ -61,7 +61,7 @@ class RankingServiceTest {
         when(repository.alunoExiste(alunoId)).thenReturn(true);
         when(repository.listarRanking(
                 TipoRanking.DESEMPENHO, EscopoRanking.TRIMESTRE_ATUAL, trimestreId, hoje()))
-                .thenReturn(List.of(new LinhaRanking(alunoId, "aluno", null, 12, 4, false, 1)));
+                .thenReturn(List.of(new LinhaRanking(alunoId, "aluno", null, null, 12, 4, false, 1)));
         when(repository.buscarFrequenciaTrimestre(alunoId, trimestreId)).thenReturn(Optional.empty());
         when(repository.listarUltimasAulas(alunoId, trimestreId, hoje()))
                 .thenReturn(List.of(new AulaFrequencia(UUID.randomUUID(), hoje(), null)));
@@ -80,7 +80,7 @@ class RankingServiceTest {
         when(repository.alunoExiste(alunoId)).thenReturn(true);
         when(repository.listarRanking(
                 TipoRanking.DESEMPENHO, EscopoRanking.TRIMESTRE_ATUAL, trimestreId, hoje()))
-                .thenReturn(List.of(new LinhaRanking(alunoId, "aluno", null, 12, 4, false, 1)));
+                .thenReturn(List.of(new LinhaRanking(alunoId, "aluno", null, null, 12, 4, false, 1)));
         when(repository.buscarFrequenciaTrimestre(alunoId, trimestreId))
                 .thenReturn(Optional.of(new RankingRepository.FrequenciaTrimestre(
                         4, 5, new BigDecimal("80.00"))));

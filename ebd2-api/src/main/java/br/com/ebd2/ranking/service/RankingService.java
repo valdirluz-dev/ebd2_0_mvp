@@ -170,6 +170,7 @@ public class RankingService {
                         item.alunoId(),
                         item.nomeUsuario(),
                         item.fotoUrl(),
+                        item.backgroundUrl(),
                         tipo == TipoRanking.DRACMAS && item.inativo() ? null : item.valor(),
                         item.posicao() != null && item.posicao() <= 3,
                         item.inativo()))

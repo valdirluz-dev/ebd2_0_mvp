@@ -80,6 +80,6 @@ class AuthServiceTest {
 
     private Usuario usuario(UUID id, String hash, int tentativas, Instant bloqueadoAte) {
         return new Usuario(id, "aluno", "Nome", "ALUNO", hash, false,
-                null, null, null, true, tentativas, bloqueadoAte);
+                null, null, null, null, null, true, tentativas, bloqueadoAte);
     }
 }

@@ -8,5 +8,7 @@ public record UsuarioLoginResponse(
         String nome,
         String perfil,
         boolean deveTrocarSenha,
-        String fotoUrl) {
+        String fotoUrl,
+        UUID backgroundProdutoId,
+        String backgroundUrl) {
 }

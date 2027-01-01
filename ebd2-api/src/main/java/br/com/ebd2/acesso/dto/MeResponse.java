@@ -11,5 +11,7 @@ public record MeResponse(
         LocalDate dataNascimento,
         String bio,
         String fotoUrl,
+        UUID backgroundProdutoId,
+        String backgroundUrl,
         boolean deveTrocarSenha) {
 }

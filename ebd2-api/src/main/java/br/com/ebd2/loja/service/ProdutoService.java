@@ -32,7 +32,9 @@ public class ProdutoService {
         if (incluirInativos && !professorAtual()) {
             throw erro(HttpStatus.FORBIDDEN, "SEM_PERMISSAO", "Acesso não permitido");
         }
-        return repository.listar(tipo, incluirInativos);
+        UsuarioPrincipal usuario = UsuarioLogado.usuarioAtual();
+        UUID alunoId = usuario != null && "ALUNO".equals(usuario.perfil()) ? usuario.id() : null;
+        return repository.listar(tipo, incluirInativos, alunoId);
     }
 
     @Transactional(readOnly = true)

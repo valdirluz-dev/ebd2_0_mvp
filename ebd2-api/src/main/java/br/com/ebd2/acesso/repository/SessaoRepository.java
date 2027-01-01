@@ -26,11 +26,13 @@ public class SessaoRepository {
                 select rt.sessao_id, rt.expira_em as refresh_expira_em, rt.usado_em,
                        s.expira_em as sessao_expira_em, s.revogada_em, s.usuario_id,
                        u.id, u.nome_usuario, u.nome, u.perfil, u.senha_hash, u.deve_trocar_senha,
-                       u.data_nascimento, u.bio, u.foto_caminho as foto_url, u.ativo,
+                       u.data_nascimento, u.bio, u.foto_caminho as foto_url,
+                       u.background_produto_id, p.imagem_url as background_url, u.ativo,
                        u.tentativas_login_falhas as tentativas_login, u.bloqueado_ate, u.saldo_dracmas
                   from refresh_token rt
                   join sessao s on s.id = rt.sessao_id
                   join usuario u on u.id = s.usuario_id
+                  left join produto p on p.id = u.background_produto_id
                  where rt.token_hash = ?
                 """, (rs, rowNum) -> mapearRefresh(rs), hash).stream().findFirst();
     }
@@ -40,11 +42,13 @@ public class SessaoRepository {
                 select rt.sessao_id, rt.expira_em as refresh_expira_em, rt.usado_em,
                        s.expira_em as sessao_expira_em, s.revogada_em, s.usuario_id,
                        u.id, u.nome_usuario, u.nome, u.perfil, u.senha_hash, u.deve_trocar_senha,
-                       u.data_nascimento, u.bio, u.foto_caminho as foto_url, u.ativo,
+                       u.data_nascimento, u.bio, u.foto_caminho as foto_url,
+                       u.background_produto_id, p.imagem_url as background_url, u.ativo,
                        u.tentativas_login_falhas as tentativas_login, u.bloqueado_ate, u.saldo_dracmas
                   from refresh_token rt
                   join sessao s on s.id = rt.sessao_id
                   join usuario u on u.id = s.usuario_id
+                  left join produto p on p.id = u.background_produto_id
                  where rt.token_hash = ?
                  for update of rt, s
                 """, (rs, rowNum) -> mapearRefresh(rs), hash).stream().findFirst();
@@ -141,6 +145,8 @@ public class SessaoRepository {
                 nascimento == null ? null : nascimento.toLocalDate(),
                 rs.getString("bio"),
                 rs.getString("foto_url"),
+                rs.getObject("background_produto_id", UUID.class),
+                rs.getString("background_url"),
                 rs.getBoolean("ativo"),
                 rs.getInt("tentativas_login"),
                 instante(rs, "bloqueado_ate"));

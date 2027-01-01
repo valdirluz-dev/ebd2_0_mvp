@@ -1,11 +1,13 @@
 package br.com.ebd2.usuario.controller;
 
+import java.util.List;
 import java.util.UUID;
 
 import br.com.ebd2.acesso.dto.MeResponse;
 import br.com.ebd2.usuario.dto.AlunoResponse;
 import br.com.ebd2.usuario.dto.AtualizarAlunoRequest;
 import br.com.ebd2.usuario.dto.AtualizarAtivoRequest;
+import br.com.ebd2.usuario.dto.BackgroundResponse;
 import br.com.ebd2.usuario.dto.CriarAlunoRequest;
 import br.com.ebd2.usuario.dto.PaginaResponse;
 import br.com.ebd2.usuario.dto.PatchMeRequest;
@@ -57,6 +59,13 @@ public class UsuarioController {
     @Operation(summary = "Consulta o perfil público de um aluno")
     public PerfilPublicoResponse perfilPublico(@PathVariable UUID alunoId) {
         return usuarioService.buscarPerfilPublico(alunoId);
+    }
+
+    @GetMapping("/alunos/{alunoId}/backgrounds")
+    @PreAuthorize("hasRole('PROFESSOR') or principal.id() == #p0")
+    @SecurityRequirement(name = "bearerAuth")
+    public List<BackgroundResponse> listarBackgrounds(@PathVariable UUID alunoId) {
+        return usuarioService.listarBackgrounds(alunoId);
     }
 
     @PostMapping("/alunos")
