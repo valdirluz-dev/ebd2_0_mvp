@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import br.com.ebd2.comum.web.ErroApiException;
+import br.com.ebd2.notificacao.service.NotificacaoService;
 import br.com.ebd2.usuario.dto.CriarAlunoRequest;
 import br.com.ebd2.usuario.dto.PaginaResponse;
 import br.com.ebd2.usuario.service.UsuarioService;
@@ -42,10 +43,13 @@ public class VisitaService {
 
     private final VisitaRepository repository;
     private final UsuarioService usuarios;
+    private final NotificacaoService notificacoes;
 
-    public VisitaService(VisitaRepository repository, UsuarioService usuarios) {
+    public VisitaService(VisitaRepository repository, UsuarioService usuarios,
+            NotificacaoService notificacoes) {
         this.repository = repository;
         this.usuarios = usuarios;
+        this.notificacoes = notificacoes;
     }
 
     @Transactional(readOnly = true)
@@ -96,6 +100,10 @@ public class VisitaService {
                     ? DRACMAS_VISITANTE_CONVERTIDO : DRACMAS_VISITANTE_NAO_CONVERTIDO;
             repository.inserirLancamento(request.alunoId(), "VISITANTE", dracmas, null,
                     true, aula.trimestreId(), decisaoId);
+            String descricao = visitante.convertido()
+                    ? "visitante convertido" : "visitante não convertido";
+            notificacoes.notificar(request.alunoId(), "VISITANTE", "Dracmas por visitante",
+                    valorComSinal(dracmas) + ": " + descricao, "VISITANTE", decisaoId);
         }
 
         UUID visitaId = repository.criarVisita(visitante.id(), aula.trimestreId(), aula.id());
@@ -105,6 +113,11 @@ public class VisitaService {
         if (visitas >= VISITAS_PARA_DECISAO && decisao == null) {
             repository.marcarDecisaoPendente(decisaoId);
             decisao = "PENDENTE";
+            UUID professorId = repository.buscarProfessorId()
+                    .orElseThrow(() -> new IllegalStateException("Professor não encontrado"));
+            notificacoes.notificar(professorId, "VISITANTE", "Decisão de visitante pendente",
+                    "O visitante atingiu " + visitas + " visitas e aguarda sua decisão.",
+                    "VISITANTE", decisaoId);
         }
         return new VisitaResponse(visitaId, creditouDracmas, dracmas, visitas,
                 "PENDENTE".equals(decisao) ? decisaoId : null);
@@ -166,8 +179,11 @@ public class VisitaService {
         if ("EXTRA".equals(request.tipo())) {
             validarLimiteExtra(alunoId, request.valor(), trimestre);
         }
-        repository.inserirLancamento(alunoId, request.tipo(), request.valor(),
+        UUID lancamentoId = repository.inserirLancamento(alunoId, request.tipo(), request.valor(),
                 request.motivo().strip(), false, trimestre.id(), null);
+        notificacoes.notificar(alunoId, "DRACMAS", "Dracmas recebidas",
+                valorComSinal(request.valor()) + ": " + request.motivo().strip(),
+                "DRACMAS", lancamentoId);
     }
 
     @Transactional(readOnly = true)
@@ -195,16 +211,21 @@ public class VisitaService {
                     "O saldo inicial já foi lançado; confirme para lançar outro");
         }
         Periodo trimestre = trimestreAtualObrigatorio();
-        repository.inserirLancamento(aluno.id(), "SALDO_INICIAL", request.valor(),
+        UUID lancamentoId = repository.inserirLancamento(aluno.id(), "SALDO_INICIAL", request.valor(),
                 null, false, trimestre.id(), null);
+        notificacoes.notificar(aluno.id(), "DRACMAS", "Saldo inicial",
+                valorComSinal(request.valor()) + ": saldo inicial", "DRACMAS", lancamentoId);
     }
 
     @Transactional
     public void ajustarSaldo(UUID alunoId, AjusteDracmasRequest request) {
         Periodo trimestre = trimestreAtualObrigatorio();
         var aluno = repository.bloquearAluno(alunoId).orElseThrow(() -> naoEncontrado("Aluno"));
-        repository.inserirLancamento(aluno.id(), "AJUSTE", request.valor(),
+        UUID lancamentoId = repository.inserirLancamento(aluno.id(), "AJUSTE", request.valor(),
                 request.motivo().strip(), false, trimestre.id(), null);
+        notificacoes.notificar(aluno.id(), "DRACMAS", "Dracmas adicionadas",
+                valorComSinal(request.valor()) + ": " + request.motivo().strip(),
+                "DRACMAS", lancamentoId);
     }
 
     @Transactional
@@ -215,8 +236,11 @@ public class VisitaService {
             throw new ErroApiException(HttpStatus.CONFLICT, "SALDO_INSUFICIENTE",
                     "Saldo insuficiente: o aluno possui " + aluno.saldo() + " dracmas");
         }
-        repository.inserirLancamento(aluno.id(), "AJUSTE", -request.valor(),
+        UUID lancamentoId = repository.inserirLancamento(aluno.id(), "AJUSTE", -request.valor(),
                 request.motivo().strip(), false, trimestre.id(), null);
+        notificacoes.notificar(aluno.id(), "DRACMAS", "Dracmas removidas",
+                valorComSinal(-request.valor()) + ": " + request.motivo().strip(),
+                "DRACMAS", lancamentoId);
     }
 
     private Visitante buscarOuCriarVisitante(RegistrarVisitaRequest request) {
@@ -272,6 +296,10 @@ public class VisitaService {
         if (!"EXTRA".equals(tipo) && !"DESAFIO".equals(tipo)) {
             throw erro(HttpStatus.BAD_REQUEST, "VALIDACAO", "O tipo deve ser EXTRA ou DESAFIO");
         }
+    }
+
+    private String valorComSinal(int valor) {
+        return valor > 0 ? "+" + valor : Integer.toString(valor);
     }
 
     private void validarPaginacao(int pagina, int tamanho) {

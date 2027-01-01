@@ -15,6 +15,7 @@ import br.com.ebd2.comum.web.ErroApiException;
 import br.com.ebd2.justificativa.repository.JustificativaRepository;
 import br.com.ebd2.justificativa.repository.JustificativaRepository.Frequencia;
 import br.com.ebd2.justificativa.repository.JustificativaRepository.Justificativa;
+import br.com.ebd2.notificacao.service.NotificacaoService;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.mockito.Mockito;
@@ -23,7 +24,8 @@ import org.springframework.http.HttpStatus;
 class JustificativaServiceTest {
 
     private final JustificativaRepository repository = Mockito.mock(JustificativaRepository.class);
-    private final JustificativaService service = new JustificativaService(repository);
+    private final NotificacaoService notificacoes = Mockito.mock(NotificacaoService.class);
+    private final JustificativaService service = new JustificativaService(repository, notificacoes);
 
     @Test
     void alunoPodeCriarJustificativaSomenteParaPropriaFaltaF() {
@@ -70,34 +72,42 @@ class JustificativaServiceTest {
     void aceitarAtualizaStatusAntesDeConverterFrequenciaParaFj() {
         UUID justificativaId = UUID.randomUUID();
         UUID frequenciaId = UUID.randomUUID();
+        UUID alunoId = UUID.randomUUID();
         when(repository.bloquearJustificativa(justificativaId))
-                .thenReturn(Optional.of(new Justificativa(justificativaId, frequenciaId, "PENDENTE")));
+                .thenReturn(Optional.of(new Justificativa(
+                        justificativaId, frequenciaId, "PENDENTE", alunoId)));
 
         service.aceitar(justificativaId);
 
         InOrder ordem = inOrder(repository);
         ordem.verify(repository).atualizarStatus(justificativaId, "ACEITA");
         ordem.verify(repository).atualizarFrequenciaParaFj(frequenciaId);
+        verify(notificacoes).notificar(alunoId, "JUSTIFICATIVA", "Justificativa aceita",
+                "Sua justificativa foi aceita.", "JUSTIFICATIVA", justificativaId);
     }
 
     @Test
     void rejeitarMantemFrequenciaSemConversao() {
         UUID justificativaId = UUID.randomUUID();
+        UUID alunoId = UUID.randomUUID();
         when(repository.bloquearJustificativa(justificativaId))
                 .thenReturn(Optional.of(new Justificativa(
-                        justificativaId, UUID.randomUUID(), "PENDENTE")));
+                        justificativaId, UUID.randomUUID(), "PENDENTE", alunoId)));
 
         service.rejeitar(justificativaId);
 
         verify(repository).atualizarStatus(justificativaId, "REJEITADA");
         verify(repository, never()).atualizarFrequenciaParaFj(Mockito.any());
+        verify(notificacoes).notificar(alunoId, "JUSTIFICATIVA", "Justificativa rejeitada",
+                "Sua justificativa foi rejeitada.", "JUSTIFICATIVA", justificativaId);
     }
 
     @Test
     void decisaoRepetidaRetornaConflitoComStatusRegistrado() {
         UUID justificativaId = UUID.randomUUID();
         when(repository.bloquearJustificativa(justificativaId))
-                .thenReturn(Optional.of(new Justificativa(justificativaId, UUID.randomUUID(), "REJEITADA")));
+                .thenReturn(Optional.of(new Justificativa(
+                        justificativaId, UUID.randomUUID(), "REJEITADA", UUID.randomUUID())));
 
         ErroApiException erro = assertThrows(ErroApiException.class,
                 () -> service.aceitar(justificativaId));

@@ -20,7 +20,7 @@ public class NotificacaoRepository {
     public List<NotificacaoResponse> listar(UUID destinatarioId) {
         return jdbc.query("""
                 select id, tipo, titulo, mensagem, referencia_tipo, referencia_id,
-                       lida_em, created_at
+                       lida_em is not null as lida, lida_em, created_at
                   from notificacao
                  where destinatario_id = ?
                  order by created_at desc, id desc
@@ -31,8 +31,19 @@ public class NotificacaoRepository {
                 rs.getString("mensagem"),
                 rs.getString("referencia_tipo"),
                 rs.getObject("referencia_id", UUID.class),
+                rs.getBoolean("lida"),
                 instante(rs.getTimestamp("lida_em")),
                 instante(rs.getTimestamp("created_at"))), destinatarioId);
+    }
+
+    public void criar(UUID destinatarioId, String tipo, String titulo, String mensagem,
+            String referenciaTipo, UUID referenciaId) {
+        jdbc.update("""
+                insert into notificacao
+                    (id, destinatario_id, tipo, titulo, mensagem, referencia_tipo, referencia_id)
+                values (?, ?, ?, ?, ?, ?, ?)
+                """, UUID.randomUUID(), destinatarioId, tipo, titulo, mensagem,
+                referenciaTipo, referenciaId);
     }
 
     public long contarNaoLidas(UUID destinatarioId) {

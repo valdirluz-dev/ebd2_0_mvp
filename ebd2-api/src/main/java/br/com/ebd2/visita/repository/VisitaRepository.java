@@ -64,6 +64,12 @@ public class VisitaRepository {
         return Boolean.TRUE.equals(ativo);
     }
 
+    public Optional<UUID> buscarProfessorId() {
+        return jdbc.query("""
+                select id from usuario where perfil = 'PROFESSOR'
+                """, (rs, rowNum) -> rs.getObject("id", UUID.class)).stream().findFirst();
+    }
+
     public UUID criarVisitante(String nome, boolean convertido) {
         UUID id = UUID.randomUUID();
         jdbc.update("""
@@ -310,15 +316,17 @@ public class VisitaRepository {
         return Boolean.TRUE.equals(existe);
     }
 
-    public void inserirLancamento(UUID alunoId, String origem, int valor, String motivo,
+    public UUID inserirLancamento(UUID alunoId, String origem, int valor, String motivo,
             boolean contaPontos, UUID trimestreId, UUID visitanteTrimestreId) {
+        UUID id = UUID.randomUUID();
         jdbc.update("""
                 insert into lancamento_dracma
                     (id, aluno_id, origem, valor, motivo, conta_pontos,
                      trimestre_id, visitante_trimestre_id)
                 values (?, ?, ?, ?, ?, ?, ?, ?)
-                """, UUID.randomUUID(), alunoId, origem, valor, motivo, contaPontos,
+                """, id, alunoId, origem, valor, motivo, contaPontos,
                 trimestreId, visitanteTrimestreId);
+        return id;
     }
 
     private static Instant instante(java.sql.ResultSet rs, String coluna) throws java.sql.SQLException {

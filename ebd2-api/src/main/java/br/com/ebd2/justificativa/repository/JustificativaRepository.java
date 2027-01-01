@@ -83,14 +83,16 @@ public class JustificativaRepository {
 
     public Optional<Justificativa> bloquearJustificativa(UUID id) {
         return jdbc.query("""
-                select id, frequencia_id, status
-                  from justificativa_falta
-                 where id = ?
-                 for update
+                select j.id, j.frequencia_id, j.status, f.aluno_id
+                  from justificativa_falta j
+                  join frequencia f on f.id = j.frequencia_id
+                 where j.id = ?
+                 for update of j
                 """, (rs, rowNum) -> new Justificativa(
                 rs.getObject("id", UUID.class),
                 rs.getObject("frequencia_id", UUID.class),
-                rs.getString("status")), id).stream().findFirst();
+                rs.getString("status"),
+                rs.getObject("aluno_id", UUID.class)), id).stream().findFirst();
     }
 
     public void atualizarStatus(UUID id, String status) {
@@ -108,6 +110,6 @@ public class JustificativaRepository {
     public record Frequencia(UUID id, String situacao) {
     }
 
-    public record Justificativa(UUID id, UUID frequenciaId, String status) {
+    public record Justificativa(UUID id, UUID frequenciaId, String status, UUID alunoId) {
     }
 }

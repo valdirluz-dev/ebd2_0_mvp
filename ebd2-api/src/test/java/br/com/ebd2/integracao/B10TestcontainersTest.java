@@ -18,6 +18,7 @@ import java.util.UUID;
 import java.util.function.IntFunction;
 
 import br.com.ebd2.Ebd2ApiApplication;
+import br.com.ebd2.notificacao.service.NotificacaoService;
 import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -30,6 +31,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
@@ -93,6 +95,9 @@ class B10TestcontainersTest {
 
     @Autowired
     private JsonMapper json;
+
+    @Autowired
+    private NotificacaoService notificacoes;
 
     @Autowired
     private PlatformTransactionManager transactionManager;
@@ -203,6 +208,56 @@ class B10TestcontainersTest {
                 """, Integer.class, jdbc.queryForObject(
                 "select id from visitante_trimestre where visitante_id = ? and trimestre_id = ?",
                 UUID.class, visitante, trimestreId)));
+
+        UUID decisaoId = UUID.fromString(terceira.get("decisaoPendenteId").asString());
+        UUID notificacaoAluno = jdbc.queryForObject("""
+                select id from notificacao
+                 where destinatario_id = ? and referencia_tipo = 'VISITANTE' and referencia_id = ?
+                """, UUID.class, aluno, decisaoId);
+        UUID notificacaoProfessor = jdbc.queryForObject("""
+                select id from notificacao
+                 where destinatario_id = (
+                       select id from usuario where perfil = 'PROFESSOR'
+                 ) and referencia_tipo = 'VISITANTE' and referencia_id = ?
+                """, UUID.class, decisaoId);
+        assertEquals(1, jdbc.queryForObject("""
+                select count(*) from notificacao
+                 where destinatario_id = ? and referencia_tipo = 'VISITANTE' and referencia_id = ?
+                """, Integer.class, aluno, decisaoId));
+
+        String alunoToken = autenticarAluno(aluno, STUDENT_TEMP_PASSWORD);
+        JsonNode notificacoesAluno = resposta(api("GET", "/api/v1/notificacoes", null, alunoToken)
+                .andExpect(status().isOk()));
+        assertEquals(1, notificacoesAluno.size());
+        assertEquals(notificacaoAluno.toString(), notificacoesAluno.get(0).get("id").asString());
+        assertFalse(notificacoesAluno.get(0).get("lida").asBoolean());
+        api("POST", "/api/v1/notificacoes/" + notificacaoAluno + "/ler", null, alunoToken)
+                .andExpect(status().isNoContent());
+        assertEquals(true, resposta(api("GET", "/api/v1/notificacoes", null, alunoToken)
+                .andExpect(status().isOk())).get(0).get("lida").asBoolean());
+        assertCodigo(api("POST", "/api/v1/notificacoes/" + notificacaoProfessor + "/ler",
+                null, alunoToken).andExpect(status().isNotFound()), "NAO_ENCONTRADO");
+    }
+
+    @Test
+    void notificacaoObrigatoriaParticipaDaTransacaoDoEvento() throws Exception {
+        UUID aluno = criarAluno();
+        UUID referencia = UUID.randomUUID();
+
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalTransactionStateException.class, () ->
+                notificacoes.notificar(aluno, "DRACMAS", "Teste", "+1: teste",
+                        "DRACMAS", referencia));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () ->
+                new TransactionTemplate(transactionManager).execute(status -> {
+                    notificacoes.notificar(aluno, "DRACMAS", "Teste", "+1: teste",
+                            "DRACMAS", referencia);
+                    throw new IllegalStateException("rollback");
+                }));
+
+        assertEquals(0, jdbc.queryForObject("""
+                select count(*) from notificacao
+                 where destinatario_id = ? and referencia_id = ?
+                """, Integer.class, aluno, referencia));
     }
 
     @Test

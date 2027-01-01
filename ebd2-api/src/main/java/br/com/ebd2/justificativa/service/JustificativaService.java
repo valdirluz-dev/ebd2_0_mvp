@@ -10,6 +10,7 @@ import br.com.ebd2.justificativa.dto.JustificativaResponse;
 import br.com.ebd2.justificativa.repository.JustificativaRepository;
 import br.com.ebd2.justificativa.repository.JustificativaRepository.Frequencia;
 import br.com.ebd2.justificativa.repository.JustificativaRepository.Justificativa;
+import br.com.ebd2.notificacao.service.NotificacaoService;
 import br.com.ebd2.usuario.dto.PaginaResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -21,9 +22,11 @@ public class JustificativaService {
     private static final Set<String> STATUS = Set.of("PENDENTE", "ACEITA", "REJEITADA");
 
     private final JustificativaRepository repository;
+    private final NotificacaoService notificacoes;
 
-    public JustificativaService(JustificativaRepository repository) {
+    public JustificativaService(JustificativaRepository repository, NotificacaoService notificacoes) {
         this.repository = repository;
+        this.notificacoes = notificacoes;
     }
 
     @Transactional
@@ -60,12 +63,16 @@ public class JustificativaService {
         Justificativa justificativa = exigirPendente(id);
         repository.atualizarStatus(id, "ACEITA");
         repository.atualizarFrequenciaParaFj(justificativa.frequenciaId());
+        notificacoes.notificar(justificativa.alunoId(), "JUSTIFICATIVA", "Justificativa aceita",
+                "Sua justificativa foi aceita.", "JUSTIFICATIVA", justificativa.id());
     }
 
     @Transactional
     public void rejeitar(UUID id) {
-        exigirPendente(id);
+        Justificativa justificativa = exigirPendente(id);
         repository.atualizarStatus(id, "REJEITADA");
+        notificacoes.notificar(justificativa.alunoId(), "JUSTIFICATIVA", "Justificativa rejeitada",
+                "Sua justificativa foi rejeitada.", "JUSTIFICATIVA", justificativa.id());
     }
 
     private Justificativa exigirPendente(UUID id) {

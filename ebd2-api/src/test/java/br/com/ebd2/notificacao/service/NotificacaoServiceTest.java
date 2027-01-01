@@ -2,6 +2,7 @@ package br.com.ebd2.notificacao.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -41,5 +42,28 @@ class NotificacaoServiceTest {
         service.marcarLida(notificacaoId, destinatarioId);
 
         verify(repository).marcarLida(notificacaoId, destinatarioId);
+    }
+
+    @Test
+    void criaNotificacaoComReferencia() {
+        UUID destinatarioId = UUID.randomUUID();
+        UUID referenciaId = UUID.randomUUID();
+
+        service.notificar(destinatarioId, "DRACMAS", "Dracmas recebidas", "+25: desafio",
+                "DRACMAS", referenciaId);
+
+        verify(repository).criar(destinatarioId, "DRACMAS", "Dracmas recebidas",
+                "+25: desafio", "DRACMAS", referenciaId);
+    }
+
+    @Test
+    void rejeitaReferenciaParcialAntesDeGravar() {
+        assertThrows(IllegalArgumentException.class,
+                () -> service.notificar(UUID.randomUUID(), "DRACMAS", "Título", "Mensagem",
+                        "DRACMAS", null));
+
+        verify(repository, org.mockito.Mockito.never()).criar(
+                org.mockito.ArgumentMatchers.any(), eq("DRACMAS"), eq("Título"),
+                eq("Mensagem"), eq("DRACMAS"), org.mockito.ArgumentMatchers.any());
     }
 }

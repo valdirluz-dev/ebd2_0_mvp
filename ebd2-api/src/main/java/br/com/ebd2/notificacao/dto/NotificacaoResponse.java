@@ -10,6 +10,7 @@ public record NotificacaoResponse(
         String mensagem,
         String referenciaTipo,
         UUID referenciaId,
+        boolean lida,
         Instant lidaEm,
         Instant createdAt) {
 }
