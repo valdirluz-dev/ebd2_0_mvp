@@ -1,5 +1,8 @@
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/test/java/br/com/ebd2/acesso/service/AuthServiceTest.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/test/java/br/com/ebd2/aniversario/service/AniversarioServiceTest.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/test/java/br/com/ebd2/auditoria/service/AuditoriaServiceTest.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/test/java/br/com/ebd2/badge/service/BadgeAutomaticoServiceTest.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/test/java/br/com/ebd2/badge/service/BadgeServiceTest.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/test/java/br/com/ebd2/calendario/service/CalendarioServiceTest.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/test/java/br/com/ebd2/comum/config/MateriaisDataSourceConfigTest.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/test/java/br/com/ebd2/comum/controller/HealthControllerTest.java
@@ -18,5 +21,6 @@
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/test/java/br/com/ebd2/material/service/MaterialServiceTest.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/test/java/br/com/ebd2/notificacao/service/NotificacaoServiceTest.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/test/java/br/com/ebd2/ranking/service/RankingServiceTest.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/test/java/br/com/ebd2/sugestao/service/MensagemSugestaoServiceTest.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/test/java/br/com/ebd2/usuario/service/UsuarioServiceTest.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/test/java/br/com/ebd2/visita/service/VisitaServiceTest.java
