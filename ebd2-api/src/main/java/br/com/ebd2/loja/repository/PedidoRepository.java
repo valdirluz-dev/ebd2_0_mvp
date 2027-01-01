@@ -237,7 +237,8 @@ public class PedidoRepository {
     public record AlunoPedido(UUID id, String nomeUsuario, int saldo) {
     }
 
-    public record ProdutoCompra(UUID id, String nome, String tipo, Integer preco, boolean ativo) {
+    public record ProdutoCompra(UUID id, String nome, String tipo, Integer preco,
+            boolean ativo) {
     }
 
     public record PeriodoCompra(UUID id, boolean encerrado) {

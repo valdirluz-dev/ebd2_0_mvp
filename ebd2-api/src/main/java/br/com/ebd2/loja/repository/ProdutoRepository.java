@@ -39,6 +39,10 @@ public class ProdutoRepository {
         return produtos.findById(id).map(produto -> mapear(produto, alunoId));
     }
 
+    public Optional<String> manifestoSlugUiKit(UUID produtoId) {
+        return produtos.manifestoSlugUiKit(produtoId);
+    }
+
     public UUID criar(String nome, String descricao, String tipo,
             Integer precoDracmas, String imagemUrl) {
         ProdutoEntity produto = produtos.save(new ProdutoEntity(

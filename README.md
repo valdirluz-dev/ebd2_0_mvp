@@ -205,11 +205,26 @@ Todas as rotas de negócio usam o prefixo `/api/v1`. A tabela resume os principa
 | Materiais            | `GET /materiais`, `POST /materiais`, `GET /materiais/{id}/conteudo`              | Catálogo e conteúdo de materiais                                      |
 | Notificações         | `GET /notificacoes`, `POST /notificacoes/{id}/ler`                               | Caixa de entrada e leitura                                            |
 | Imagens              | `POST /imagens`, `GET /imagens/{id}`                                             | Upload público e URLs compartilhadas por produtos, perfis e materiais |
-| Temas e UI Kits      | `GET /temas`, `GET /alunos/meus-temas`, `POST /temas/{id}/comprar`               | Catálogo, manifestação visual, compra e inventário                    |
+| Temas e UI Kits      | `GET /temas`, `POST /temas/{id}/comprar`, `GET /alunos/meus-temas`                | Catálogo, compra, inventário e ativação de temas visuais               |
 | Administração        | `GET /auditoria`, `GET /estatisticas/turma`, `GET /parametros`                   | Auditoria, indicadores e parâmetros                                   |
 | Comunicações         | `GET /mensagens-sugestao`, `POST /versiculos/lote`, `POST /aniversario/resgatar` | Sugestões, versículos e resgate de aniversário                        |
 
 Rotas protegidas exigem `Authorization: Bearer <accessToken>`. Algumas consultas públicas, como calendário, rankings, catálogo de produtos e materiais, não exigem token; operações de escrita e dados restritos exigem autenticação e autorização por perfil.
+
+### Temas visuais
+
+Temas são produtos digitais (`produto.tipo = DIGITAL`) associados a metadados técnicos em `tema_ui_kit`; essa associação os classifica como UI Kits sem criar outro fluxo comercial. O primeiro registro, `promessa_estrelas`, custa 10 dracmas.
+
+- `GET /api/v1/temas` e `GET /api/v1/temas/{temaId}`: catálogo e detalhes públicos.
+- `GET /api/v1/temas/{temaId}/manifest`: manifesto visual com o identificador técnico, configuração e referências de assets.
+- `POST /api/v1/temas/{temaId}/comprar` (ALUNO): compra unitária pelo fluxo existente de dracmas; o servidor valida preço, disponibilidade, saldo e posse anterior.
+- `GET /api/v1/alunos/meus-temas` (ALUNO): inventário permanente, criado pelo registro de item do pedido.
+- `GET /api/v1/alunos/tema-ativo` (ALUNO): tema ativo ou `{ "tema": null, "ativadoEm": null }`.
+- `PUT /api/v1/alunos/tema-ativo` (ALUNO): `{ "temaId": "<UUID do produto>" }`; só ativa um tema adquirido.
+- `DELETE /api/v1/alunos/tema-ativo` (ALUNO): desativa e retorna ao visual padrão.
+- `POST /api/v1/temas` (PROFESSOR): cadastra produto e manifesto juntos; os dados comerciais ficam em `produto` e os técnicos em `tema_ui_kit`.
+
+Para cadastrar outro tema, o professor envia a imagem de apresentação pelo fluxo existente e cria o tema com `POST /api/v1/temas`, incluindo `nome`, `descricao`, `precoDracmas`, `imagemPreviewUrl` e o objeto `manifesto` (com `id`, cores, versão e referências de assets). O frontend interpreta o manifesto e resolve seus assets; o backend não aplica estilos nem altera regras de gamificação.
 
 Erros da API incluem timestamp, status HTTP, código, mensagem, caminho, erros de validação e detalhes, conforme aplicável:
 

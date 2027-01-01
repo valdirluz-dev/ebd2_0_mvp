@@ -56,7 +56,7 @@ public class ProdutoService {
     @Transactional
     public ProdutoResponse criar(CriarProdutoRequest request) {
         validarTipo(request.tipo());
-        String imagemUrl = normalizarImagem(request.imagemUrl());
+        String imagemUrl = normalizarImagem(request.imagemUrl(), null);
         validarImagemDigital(request.tipo(), imagemUrl);
         UUID id = repository.criar(request.nome().strip(),
                 stripOuNulo(request.descricao()), request.tipo(),
@@ -68,7 +68,8 @@ public class ProdutoService {
     @Transactional
     public ProdutoResponse atualizar(UUID id, AtualizarProdutoRequest request) {
         ProdutoResponse atual = repository.buscar(id).orElseThrow(() -> naoEncontrado());
-        String imagemUrl = normalizarImagem(request.imagemUrl());
+        String imagemUrl = normalizarImagem(
+                request.imagemUrl(), repository.manifestoSlugUiKit(id).orElse(null));
         validarImagemDigital(atual.tipo(), imagemUrl);
         repository.atualizar(id, request.nome().strip(), stripOuNulo(request.descricao()),
                 request.precoDracmas(), imagemUrl, request.ativo());
@@ -98,11 +99,15 @@ public class ProdutoService {
         }
     }
 
-    private String normalizarImagem(String imagemUrl) {
+    private String normalizarImagem(String imagemUrl, String manifestoSlug) {
         String url = stripOuNulo(imagemUrl);
         if (url != null && url.length() > 500) {
             throw erro(HttpStatus.BAD_REQUEST, "VALIDACAO",
                     "A imagem excede o limite de 500 caracteres");
+        }
+        if (manifestoSlug != null
+                && ("/themes/" + manifestoSlug + "/preview.jpg").equals(url)) {
+            return url;
         }
         imagens.validarUrlImagem(url);
         return url;

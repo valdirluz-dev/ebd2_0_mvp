@@ -54,6 +54,24 @@ class ProdutoServiceTest {
     }
 
     @Test
+    void produtoTemaPodeManterPreviewServidoPelaApi() {
+        UUID id = UUID.randomUUID();
+        String preview = "/themes/promessa_estrelas/preview.jpg";
+        ProdutoResponse existente = new ProdutoResponse(id, "Promessa das Estrelas", null,
+                "DIGITAL", 10, "COM_PRECO", preview, true, null);
+        ProdutoResponse atualizado = new ProdutoResponse(id, "Promessa das Estrelas", null,
+                "DIGITAL", 10, "COM_PRECO", preview, true, null);
+        when(repository.buscar(id)).thenReturn(Optional.of(existente), Optional.of(atualizado));
+        when(repository.manifestoSlugUiKit(id)).thenReturn(Optional.of("promessa_estrelas"));
+
+        service.atualizar(id,
+                new AtualizarProdutoRequest("Promessa das Estrelas", null, 10, preview, null, true));
+
+        verify(imagens, never()).validarUrlImagem(preview);
+        verify(repository).atualizar(id, "Promessa das Estrelas", null, 10, preview, true);
+    }
+
+    @Test
     void tipoInformadoNoPutFalhaNaValidacaoDoDto() {
         var validator = Validation.buildDefaultValidatorFactory().getValidator();
         AtualizarProdutoRequest request = new AtualizarProdutoRequest(

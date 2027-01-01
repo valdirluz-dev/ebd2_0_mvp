@@ -13,6 +13,7 @@ import java.util.UUID;
 import br.com.ebd2.comum.security.UsuarioLogado;
 import br.com.ebd2.comum.security.UsuarioPrincipal;
 import br.com.ebd2.comum.web.ErroApiException;
+import br.com.ebd2.loja.dto.CompraResponse;
 import br.com.ebd2.loja.dto.CriarPedidoRequest;
 import br.com.ebd2.loja.dto.PedidoResponse;
 import br.com.ebd2.loja.repository.PedidoRepository;
@@ -35,7 +36,8 @@ class PedidoServiceTest {
         when(repository.bloquearAluno(alunoId)).thenReturn(
                 Optional.of(new PedidoRepository.AlunoPedido(alunoId, "aluno", 10)));
         when(repository.bloquearProduto(produtoId)).thenReturn(
-                Optional.of(new PedidoRepository.ProdutoCompra(produtoId, "Livro", "FISICO", 2, true)));
+                Optional.of(new PedidoRepository.ProdutoCompra(
+                        produtoId, "Livro", "FISICO", 2, true)));
 
         ErroApiException erro = comAluno(() -> assertThrows(ErroApiException.class,
                 () -> service.comprar(new CriarPedidoRequest(List.of(
@@ -63,6 +65,30 @@ class PedidoServiceTest {
 
         assertEquals(HttpStatus.BAD_REQUEST, erro.status());
         verify(repository, never()).possuiProdutoDigital(alunoId, produtoId);
+    }
+
+    @Test
+    void compraDeTemaDigitalNaoAtivaBackgroundAutomaticamente() {
+        UUID produtoId = UUID.randomUUID();
+        UUID pedidoId = UUID.randomUUID();
+        PedidoResponse pedido = new PedidoResponse(pedidoId, "DIGITAL", "CONCLUIDO", 0,
+                List.of(), List.of(), new PedidoResponse.AlunoResponse(alunoId, "aluno"),
+                java.time.Instant.now());
+        when(repository.bloquearAluno(alunoId)).thenReturn(
+                Optional.of(new PedidoRepository.AlunoPedido(alunoId, "aluno", 0)));
+        when(repository.bloquearProduto(produtoId)).thenReturn(
+                Optional.of(new PedidoRepository.ProdutoCompra(
+                        produtoId, "Promessa das Estrelas", "DIGITAL", 0, true)));
+        when(repository.eTemaUiKit(produtoId)).thenReturn(true);
+        when(repository.totalPedido(Mockito.any())).thenReturn(0);
+        when(repository.buscarResposta(Mockito.any())).thenReturn(Optional.of(pedido));
+        when(repository.saldo(alunoId)).thenReturn(0);
+
+        CompraResponse resultado = comAluno(() -> service.comprar(new CriarPedidoRequest(List.of(
+                new CriarPedidoRequest.ItemRequest(produtoId, 1)))));
+
+        assertEquals(1, resultado.pedidos().size());
+        verify(repository, never()).aplicarBackground(alunoId, produtoId);
     }
 
     @Test

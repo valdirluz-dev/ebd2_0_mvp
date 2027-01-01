@@ -1,5 +1,6 @@
 package br.com.ebd2.loja.repository;
 
+import java.util.Optional;
 import java.util.UUID;
 
 import br.com.ebd2.loja.domain.ProdutoEntity;
@@ -15,6 +16,11 @@ public interface ProdutoJpaRepository extends JpaRepository<ProdutoEntity, UUID>
             select exists (select 1 from tema_ui_kit where produto_id = :produtoId)
             """, nativeQuery = true)
     boolean eTemaUiKit(@Param("produtoId") UUID produtoId);
+
+    @Query(value = """
+            select manifesto_slug from tema_ui_kit where produto_id = :produtoId
+            """, nativeQuery = true)
+    Optional<String> manifestoSlugUiKit(@Param("produtoId") UUID produtoId);
 
     @Query(value = "select * from produto where id = :id for update", nativeQuery = true)
     java.util.Optional<ProdutoEntity> bloquearPorId(@Param("id") UUID id);

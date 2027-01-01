@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -218,6 +219,35 @@ class B10TestcontainersTest {
 
         assertEquals(1, listagem.get("totalElements").asInt());
         assertEquals(id, listagem.get("content").get(0).get("id").asString());
+    }
+
+    @Test
+    void promessaDasEstrelasEstaNoCatalogoComManifestoEPreviewPublicos() throws Exception {
+        JsonNode catalogo = resposta(api("GET", "/api/v1/temas", null, null)
+                .andExpect(status().isOk()));
+        JsonNode tema = null;
+        for (JsonNode item : catalogo) {
+            if ("Promessa das Estrelas".equals(item.get("nome").asString())) {
+                tema = item;
+                break;
+            }
+        }
+
+        assertNotNull(tema);
+        assertEquals(10, tema.get("precoDracmas").asInt());
+        assertEquals("/themes/promessa_estrelas/preview.jpg",
+                tema.get("imagemPreviewUrl").asString());
+
+        JsonNode manifesto = resposta(api("GET", tema.get("manifestoUrl").asString(), null, null)
+                .andExpect(status().isOk()));
+        assertEquals("promessa_estrelas", manifesto.get("id").asString());
+        assertEquals("Promessa das Estrelas", manifesto.get("nome").asString());
+
+        var preview = mockMvc.perform(get("/themes/promessa_estrelas/preview.jpg"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse();
+        assertEquals("image/jpeg", preview.getContentType());
+        assertTrue(preview.getContentAsByteArray().length > 1000);
     }
 
     @Test

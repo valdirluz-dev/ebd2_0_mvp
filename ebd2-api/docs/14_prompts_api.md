@@ -108,7 +108,7 @@ Regras:
 - Por pedido: inserir `pedido` (sem total), depois `item_pedido` com o preço atual, ler o total e inserir o lançamento `COMPRA` negativo no trimestre de hoje (nenhum lançamento se total 0). Leia V11 e V12: os gatilhos exigem essa ordem.
 - Bloqueie a linha do aluno (`SELECT ... FOR UPDATE`) antes de conferir saldo e posse.
 - Total zero não exige acesso nem saldo.
-- Produto digital comprado é aplicado como background (`usuario.background_produto_id`).
+- Produto digital comprado que não seja UI Kit é aplicado como background (`usuario.background_produto_id`); tema visual comprado entra no inventário sem ativação automática.
 - Pedido físico notifica o professor (`PEDIDO`).
 - Trimestre atual encerrado: `409 PERIODO_ENCERRADO`.
 
@@ -152,6 +152,15 @@ Todos devolvem o pedido atualizado. Erros: `409 PEDIDO_JA_CANCELADO` (sem segund
 Use os nomes de chave do banco (ex.: `LIMITE_EXTRAS_TOP3_TRIMESTRE`). A mudança vale daqui em diante; resultados arquivados e lançamentos antigos não mudam.
 
 **Pronto quando:** alterar o valor do visitante muda o próximo crédito.
+
+## P10. Temas visuais (UI Kits)
+
+- `GET /temas`, `GET /temas/{temaId}` e `GET /temas/{temaId}/manifest`: catálogo, detalhes e manifesto públicos; `incluirNaoPublicados=true` exige PROFESSOR.
+- `POST /temas` (PROFESSOR): cadastra o produto digital e o manifesto no mesmo fluxo, persistindo os dados comerciais em `produto` e os técnicos em `tema_ui_kit`.
+- `POST /temas/{temaId}/comprar` (ALUNO): usa o fluxo existente de dracmas, registra pedido e item, e o trigger de banco registra a posse permanente no inventário. Produto, preço e disponibilidade são lidos no backend.
+- `GET /alunos/meus-temas` (ALUNO) lista o inventário; `GET /alunos/tema-ativo` retorna o tema ativo ou campos nulos.
+- `PUT /alunos/tema-ativo` (ALUNO) recebe `{temaId}` como UUID de produto e só permite ativar item adquirido. `DELETE /alunos/tema-ativo` limpa a escolha, sem mexer no background legado.
+- A resposta do catálogo fornece UUID comercial, imagem de apresentação, `manifestoUrl` e versão. O manifesto fornece o slug técnico e referências para configuração/assets que o frontend resolve.
 
 ## P10. Edição de critérios (US-053)
 
