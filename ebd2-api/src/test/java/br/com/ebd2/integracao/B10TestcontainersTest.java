@@ -32,6 +32,7 @@ import javax.imageio.ImageIO;
 import jakarta.persistence.EntityManagerFactory;
 
 import br.com.ebd2.Ebd2ApiApplication;
+import br.com.ebd2.badge.repository.BadgeRepository;
 import br.com.ebd2.comum.parametro.ParametroService;
 import br.com.ebd2.notificacao.service.NotificacaoService;
 import com.zaxxer.hikari.HikariDataSource;
@@ -119,6 +120,9 @@ class B10TestcontainersTest {
 
     @Autowired
     private ParametroService parametros;
+
+    @Autowired
+    private BadgeRepository badges;
 
     @Autowired
     private PlatformTransactionManager transactionManager;
@@ -1227,6 +1231,23 @@ class B10TestcontainersTest {
                 null, professorToken).andExpect(status().isOk()));
         assertTrue(perfil.get("badges").isArray());
         assertEquals(1, perfil.get("badges").size());
+    }
+
+    @Test
+    void concessaoAutomaticaDeBadgeEhIdempotente() throws Exception {
+        UUID aluno = criarAluno();
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            assertEquals("Aluno modelo",
+                    badges.concederPorCodigoSeNovo(aluno, "ALUNO_MODELO").orElseThrow());
+            assertTrue(badges.concederPorCodigoSeNovo(aluno, "ALUNO_MODELO").isEmpty());
+            badges.concederPorCodigo(aluno, "ALUNO_MODELO");
+            assertEquals(1, jdbc.queryForObject("""
+                    select count(*) from aluno_badge ab
+                      join badge b on b.id = ab.badge_id
+                     where ab.aluno_id = ? and b.codigo = 'ALUNO_MODELO'
+                    """, Integer.class, aluno));
+        });
     }
 
     @Test
