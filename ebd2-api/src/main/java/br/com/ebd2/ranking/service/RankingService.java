@@ -6,13 +6,17 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
+import br.com.ebd2.badge.service.BadgeService;
 import br.com.ebd2.comum.web.ErroApiException;
 import br.com.ebd2.ranking.EscopoRanking;
 import br.com.ebd2.ranking.TipoRanking;
 import br.com.ebd2.ranking.dto.DesempenhoResponse;
+import br.com.ebd2.ranking.dto.EncerrarPeriodoResponse;
 import br.com.ebd2.ranking.dto.RankingResponse;
 import br.com.ebd2.ranking.dto.ResultadoTrimestralResponse;
 import br.com.ebd2.ranking.repository.RankingRepository;
@@ -37,21 +41,23 @@ public class RankingService {
     private final RankingRepository repository;
     private final ParametroService parametros;
     private final MensagemSugestaoRepository mensagensSugestao;
+    private final BadgeService badges;
 
     public RankingService(RankingRepository repository) {
-        this(repository, null, null);
+        this(repository, null, null, null);
     }
 
     public RankingService(RankingRepository repository, ParametroService parametros) {
-        this(repository, parametros, null);
+        this(repository, parametros, null, null);
     }
 
     @Autowired
     public RankingService(RankingRepository repository, ParametroService parametros,
-            MensagemSugestaoRepository mensagensSugestao) {
+            MensagemSugestaoRepository mensagensSugestao, BadgeService badges) {
         this.repository = repository;
         this.parametros = parametros;
         this.mensagensSugestao = mensagensSugestao;
+        this.badges = badges;
     }
 
     @Transactional(readOnly = true)
@@ -235,13 +241,14 @@ public class RankingService {
     }
 
     @Transactional
-    public void encerrarPeriodo(UUID periodoId) {
+    public EncerrarPeriodoResponse encerrarPeriodo(UUID periodoId) {
         RankingRepository.PeriodoResultado periodo = repository.bloquearPeriodoResultado(periodoId)
                 .orElseThrow(() -> erro(HttpStatus.NOT_FOUND, "NAO_ENCONTRADO", "Período não encontrado"));
         if (periodo.encerradoEm() != null) {
-            return;
+            return new EncerrarPeriodoResponse(List.of());
         }
         repository.arquivarResultado(periodoId, calcularResultado(periodoId));
+        return concederBadgesEncerramento(periodoId);
     }
 
     @Transactional
@@ -287,6 +294,28 @@ public class RankingService {
                     premiado));
         }
         return List.copyOf(resultado);
+    }
+
+    private EncerrarPeriodoResponse concederBadgesEncerramento(UUID periodoId) {
+        Map<UUID, BadgeConcedidoBuilder> concedidos = new LinkedHashMap<>();
+        for (var aluno : repository.listarAlunosParaBadgesEncerramento(periodoId)) {
+            if (aluno.cemPorCento()) {
+                badges.concederAutomaticoSeNovo(aluno.alunoId(), "CEM_POR_CENTO_PRESENCA")
+                        .ifPresent(nome -> concedidos.computeIfAbsent(
+                                aluno.alunoId(), id -> new BadgeConcedidoBuilder(aluno.nomeUsuario()))
+                                .badges().add(nome));
+            }
+            if (aluno.alunoModelo()) {
+                badges.concederAutomaticoSeNovo(aluno.alunoId(), "ALUNO_MODELO")
+                        .ifPresent(nome -> concedidos.computeIfAbsent(
+                                aluno.alunoId(), id -> new BadgeConcedidoBuilder(aluno.nomeUsuario()))
+                                .badges().add(nome));
+            }
+        }
+        return new EncerrarPeriodoResponse(concedidos.entrySet().stream()
+                .map(entry -> new EncerrarPeriodoResponse.BadgeConcedido(
+                        entry.getKey(), entry.getValue().nomeUsuario(), List.copyOf(entry.getValue().badges())))
+                .toList());
     }
 
     private RankingResponse ranking(TipoRanking tipo, String escopo, EscopoRanking escopoPadrao) {
@@ -363,5 +392,22 @@ public class RankingService {
     }
 
     public record PosicoesPerfil(Integer dracmas, Integer desempenho) {
+    }
+
+    private static final class BadgeConcedidoBuilder {
+        private final String nomeUsuario;
+        private final List<String> badges = new ArrayList<>();
+
+        private BadgeConcedidoBuilder(String nomeUsuario) {
+            this.nomeUsuario = nomeUsuario;
+        }
+
+        private String nomeUsuario() {
+            return nomeUsuario;
+        }
+
+        private List<String> badges() {
+            return badges;
+        }
     }
 }

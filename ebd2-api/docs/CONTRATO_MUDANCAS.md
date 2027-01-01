@@ -2,6 +2,7 @@
 
 - P13: `GET /api/v1/alunos/{alunoId}/desempenho` preserva os campos existentes e acrescenta `criterios`, `pontosFortes`, `pontosAMelhorar`, `acimaDaMediaEmTodos` e `sugestao`; no escopo `GERAL`, `periodo` é `null` e a elegibilidade continua usando o trimestre atual.
 - P14: adiciona `GET /api/v1/badges`, criação e atualização de badges pelo professor, concessão/removal em `GET|POST|DELETE /api/v1/alunos/{alunoId}/badges` e `badges` em `GET /api/v1/perfis/{id}`.
+- P16: `POST /api/v1/periodos/{id}/encerrar` retorna `200` com `{badgesConcedidos:[{alunoId,nomeUsuario,badges:[nome]}]}`; concede os badges de presença total e aluno modelo uma única vez, e chamadas sem novas concessões retornam lista vazia.
 - P05: `POST /api/v1/pedidos` (ALUNO) recebe `{itens:[{produtoId, quantidade}]}` e responde `201` com `{pedidos, saldoApos}`. Carrinhos mistos devolvem um pedido físico (`FEITO`) e outro digital (`CONCLUIDO`); pedidos pagos debitam no trimestre atual e pedidos físicos notificam o professor.
 
 - B8: `409 JUSTIFICATIVA_JA_PENDENTE` ao tentar criar uma segunda justificativa pendente para a mesma falta. A tentativa de reenvio após três rejeições continua retornando `409 JUSTIFICATIVA_LIMITE_REJEICOES`.

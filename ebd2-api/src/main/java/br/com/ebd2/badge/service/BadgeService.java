@@ -3,6 +3,7 @@ package br.com.ebd2.badge.service;
 import java.net.URI;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import br.com.ebd2.badge.dto.AtualizarBadgeRequest;
@@ -16,6 +17,7 @@ import br.com.ebd2.comum.security.UsuarioPrincipal;
 import br.com.ebd2.comum.web.ErroApiException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -89,6 +91,11 @@ public class BadgeService {
             throw naoEncontrado("Badge");
         }
         repository.remover(id, badgeId);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<String> concederAutomaticoSeNovo(UUID alunoId, String codigo) {
+        return repository.concederPorCodigoSeNovo(alunoId, codigo);
     }
 
     private UUID resolverAlunoId(String alunoId) {

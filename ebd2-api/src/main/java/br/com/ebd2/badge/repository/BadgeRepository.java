@@ -155,6 +155,23 @@ public class BadgeRepository {
                 """, alunoId, codigo);
     }
 
+    public Optional<String> concederPorCodigoSeNovo(UUID alunoId, String codigo) {
+        return jdbc.query("""
+                with concedido as (
+                    insert into aluno_badge (aluno_id, badge_id)
+                    select ?, b.id
+                      from badge b
+                     where b.codigo = ?
+                    on conflict (aluno_id, badge_id) do nothing
+                    returning badge_id
+                )
+                select b.nome
+                  from concedido c
+                  join badge b on b.id = c.badge_id
+                """, (rs, rowNum) -> rs.getString("nome"), alunoId, codigo)
+                .stream().findFirst();
+    }
+
     public boolean remover(UUID alunoId, UUID badgeId) {
         int atualizadas = jdbc.update("""
                 update aluno_badge

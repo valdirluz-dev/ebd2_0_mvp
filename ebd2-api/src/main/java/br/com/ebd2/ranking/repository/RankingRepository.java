@@ -179,6 +179,64 @@ public class RankingRepository {
                 """, periodoId);
     }
 
+    public List<AlunoBadgeEncerramento> listarAlunosParaBadgesEncerramento(UUID periodoId) {
+        return jdbc.query("""
+                with periodo_alvo as (
+                    select data_inicio, data_fim
+                      from periodo
+                     where id = ? and tipo = 'TRIMESTRE'
+                ),
+                aulas_com_frequencia as (
+                    select a.id
+                      from aula a
+                      cross join periodo_alvo p
+                     where a.tipo = 'EBD'
+                       and a.status = 'ATIVA'
+                       and a.data between p.data_inicio and p.data_fim
+                       and exists (
+                           select 1 from frequencia f where f.aula_id = a.id
+                       )
+                ),
+                total_aulas as (
+                    select count(*)::integer as total
+                      from aulas_com_frequencia
+                ),
+                frequencias_aluno as (
+                    select u.id as aluno_id,
+                           u.nome_usuario,
+                           count(f.id) filter (where f.situacao = 'P')::integer as presencas,
+                           count(f.id)::integer as aulas_registradas
+                      from usuario u
+                      cross join aulas_com_frequencia a
+                      left join frequencia f
+                        on f.aula_id = a.id and f.aluno_id = u.id
+                     where u.perfil = 'ALUNO' and u.ativo = true
+                     group by u.id, u.nome_usuario
+                ),
+                max_presencas as (
+                    select max(presencas) as maximo
+                      from frequencias_aluno
+                )
+                select f.aluno_id, f.nome_usuario,
+                       f.presencas = t.total
+                           and f.aulas_registradas = t.total
+                           and t.total > 0 as cem_por_cento,
+                       f.presencas = m.maximo and m.maximo > 0 as aluno_modelo
+                  from frequencias_aluno f
+                  cross join total_aulas t
+                  cross join max_presencas m
+                 where (f.presencas = t.total
+                            and f.aulas_registradas = t.total
+                            and t.total > 0)
+                    or (f.presencas = m.maximo and m.maximo > 0)
+                 order by lower(f.nome_usuario), f.aluno_id
+                """, (rs, rowNum) -> new AlunoBadgeEncerramento(
+                rs.getObject("aluno_id", UUID.class),
+                rs.getString("nome_usuario"),
+                rs.getBoolean("cem_por_cento"),
+                rs.getBoolean("aluno_modelo")), periodoId);
+    }
+
     public boolean alunoExiste(UUID alunoId) {
         Boolean existe = jdbc.queryForObject("""
                 select exists (
@@ -427,6 +485,10 @@ public class RankingRepository {
     }
 
     public record PeriodoResultado(UUID id, String rotulo, java.time.Instant encerradoEm) {
+    }
+
+    public record AlunoBadgeEncerramento(
+            UUID alunoId, String nomeUsuario, boolean cemPorCento, boolean alunoModelo) {
     }
 
     public record ResultadoBase(

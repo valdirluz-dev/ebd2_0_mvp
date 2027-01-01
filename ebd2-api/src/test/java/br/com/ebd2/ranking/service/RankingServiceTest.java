@@ -16,6 +16,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import br.com.ebd2.badge.service.BadgeService;
 import br.com.ebd2.comum.web.ErroApiException;
 import br.com.ebd2.ranking.EscopoRanking;
 import br.com.ebd2.ranking.TipoRanking;
@@ -36,6 +37,9 @@ class RankingServiceTest {
 
     @Mock
     private RankingRepository repository;
+
+    @Mock
+    private BadgeService badges;
 
     @InjectMocks
     private RankingService service;
@@ -201,6 +205,7 @@ class RankingServiceTest {
         when(repository.listarAlunosComFaltaNasUltimasTres(trimestreId, hoje())).thenReturn(Set.of());
         when(repository.listarResultadoAtual(trimestreId)).thenReturn(List.of(
                 resultado(alunoId, 1, 10, new BigDecimal("100.00"))));
+        when(repository.listarAlunosParaBadgesEncerramento(trimestreId)).thenReturn(List.of());
 
         service.encerrarPeriodo(trimestreId);
 
@@ -208,6 +213,35 @@ class RankingServiceTest {
                 org.mockito.ArgumentMatchers.eq(trimestreId),
                 org.mockito.ArgumentMatchers.argThat(items -> items.size() == 1
                         && items.getFirst().premiado()));
+    }
+
+    @Test
+    void encerraEDevolveSomenteBadgesConcedidosPelaPrimeiraVez() {
+        UUID alunoModelo = UUID.randomUUID();
+        UUID alunoCemPorCento = UUID.randomUUID();
+        when(repository.bloquearPeriodoResultado(trimestreId))
+                .thenReturn(Optional.of(new RankingRepository.PeriodoResultado(trimestreId, "Trimestre", null)));
+        when(repository.listarAlunosComFaltaNasUltimasTres(trimestreId, hoje())).thenReturn(Set.of());
+        when(repository.listarResultadoAtual(trimestreId)).thenReturn(List.of());
+        when(repository.listarAlunosParaBadgesEncerramento(trimestreId)).thenReturn(List.of(
+                new RankingRepository.AlunoBadgeEncerramento(alunoModelo, "modelo", false, true),
+                new RankingRepository.AlunoBadgeEncerramento(alunoCemPorCento, "cem", true, true)));
+        when(badges.concederAutomaticoSeNovo(alunoModelo, "ALUNO_MODELO"))
+                .thenReturn(Optional.of("Aluno modelo"));
+        when(badges.concederAutomaticoSeNovo(alunoCemPorCento, "CEM_POR_CENTO_PRESENCA"))
+                .thenReturn(Optional.of("100% presença"));
+        when(badges.concederAutomaticoSeNovo(alunoCemPorCento, "ALUNO_MODELO"))
+                .thenReturn(Optional.empty());
+
+        var resposta = service.encerrarPeriodo(trimestreId);
+
+        assertEquals(List.of(
+                new br.com.ebd2.ranking.dto.EncerrarPeriodoResponse.BadgeConcedido(
+                        alunoModelo, "modelo", List.of("Aluno modelo")),
+                new br.com.ebd2.ranking.dto.EncerrarPeriodoResponse.BadgeConcedido(
+                        alunoCemPorCento, "cem", List.of("100% presença"))),
+                resposta.badgesConcedidos());
+        verify(badges).concederAutomaticoSeNovo(alunoCemPorCento, "ALUNO_MODELO");
     }
 
     private RankingRepository.ResultadoBase resultado(

@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.UUID;
 
 import br.com.ebd2.ranking.dto.DesempenhoResponse;
+import br.com.ebd2.ranking.dto.EncerrarPeriodoResponse;
 import br.com.ebd2.ranking.dto.RankingResponse;
 import br.com.ebd2.ranking.dto.ResultadoTrimestralResponse;
 import br.com.ebd2.ranking.service.RankingService;
@@ -55,9 +56,8 @@ public class RankingController {
     @PostMapping("/periodos/{periodoId}/encerrar")
     @PreAuthorize("hasRole('PROFESSOR')")
     @SecurityRequirement(name = "bearerAuth")
-    public ResponseEntity<Void> encerrarPeriodo(@PathVariable UUID periodoId) {
-        service.encerrarPeriodo(periodoId);
-        return ResponseEntity.noContent().build();
+    public ResponseEntity<EncerrarPeriodoResponse> encerrarPeriodo(@PathVariable UUID periodoId) {
+        return ResponseEntity.ok(service.encerrarPeriodo(periodoId));
     }
 
     @PostMapping("/periodos/{periodoId}/reabrir")

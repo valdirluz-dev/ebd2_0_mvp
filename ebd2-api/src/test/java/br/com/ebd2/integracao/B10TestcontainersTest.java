@@ -707,14 +707,47 @@ class B10TestcontainersTest {
     @Test
     void encerrarArquivaOResultadoEReabrirPermiteEncerrarDeNovo() throws Exception {
         UUID aluno = criarAluno();
+        UUID alunoPresente = criarAluno();
         String base = "/api/v1/periodos/" + trimestreId;
 
-        api("POST", base + "/encerrar", null, professorToken).andExpect(status().isNoContent());
+        Boolean encerrado = jdbc.queryForObject(
+                "select encerrado_em is not null from periodo where id = ?", Boolean.class, trimestreId);
+        if (Boolean.TRUE.equals(encerrado)) {
+            api("POST", base + "/reabrir", null, professorToken).andExpect(status().isNoContent());
+        }
+        List<UUID> aulasComRegistro = jdbc.query("""
+                select a.id from aula a
+                 where a.tipo = 'EBD' and a.status = 'ATIVA'
+                   and a.data between (
+                       select data_inicio from periodo where id = ?
+                   ) and (
+                       select data_fim from periodo where id = ?
+                   )
+                   and exists (select 1 from frequencia f where f.aula_id = a.id)
+                 order by a.data, a.id
+                """, (rs, rowNum) -> rs.getObject("id", UUID.class), trimestreId, trimestreId);
+        if (aulasComRegistro.isEmpty()) {
+            aulasComRegistro = List.of(criarAula());
+        }
+        for (UUID aula : aulasComRegistro) {
+            registrarPresenca(aula, alunoPresente, "P");
+        }
+
+        JsonNode primeiraConclusao = resposta(api("POST", base + "/encerrar", null, professorToken)
+                .andExpect(status().isOk()));
+        JsonNode badgesAlunoPresente = item(primeiraConclusao.get("badgesConcedidos"), alunoPresente);
+        assertTrue(badgesAlunoPresente.get("badges").toString().contains("100% presença"));
+        assertTrue(badgesAlunoPresente.get("badges").toString().contains("Aluno modelo"));
         JsonNode arquivado = respostaComStatus(api("GET", base + "/resultado", null, professorToken), 200);
         assertEquals("SEM_FREQUENCIA", item(arquivado, aluno).get("motivoInelegivel").asString());
 
+        JsonNode segundaConclusao = resposta(api("POST", base + "/encerrar", null, professorToken)
+                .andExpect(status().isOk()));
+        assertEquals(0, segundaConclusao.get("badgesConcedidos").size());
         api("POST", base + "/reabrir", null, professorToken).andExpect(status().isNoContent());
-        api("POST", base + "/encerrar", null, professorToken).andExpect(status().isNoContent());
+        JsonNode terceiraConclusao = resposta(api("POST", base + "/encerrar", null, professorToken)
+                .andExpect(status().isOk()));
+        assertEquals(0, terceiraConclusao.get("badgesConcedidos").size());
         api("POST", base + "/reabrir", null, professorToken).andExpect(status().isNoContent());
     }
 
