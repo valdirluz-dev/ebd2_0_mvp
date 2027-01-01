@@ -1,10 +1,11 @@
 package br.com.ebd2.comum.security;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import org.aspectj.lang.annotation.Aspect;
 import org.aspectj.lang.annotation.Before;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -13,11 +14,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 @Order(Ordered.LOWEST_PRECEDENCE)
 public class AtorTransacaoAspect {
 
-    private final JdbcTemplate jdbc;
-
-    public AtorTransacaoAspect(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
-    }
+    @PersistenceContext(unitName = "principal")
+    private EntityManager entityManager;
 
     @Before("@annotation(org.springframework.transaction.annotation.Transactional) && within(br.com.ebd2..service..*)")
     public void definirAtor() {
@@ -25,7 +23,8 @@ public class AtorTransacaoAspect {
             return;
         }
         var ator = UsuarioLogado.idOuNulo();
-        jdbc.queryForObject("select set_config('ebd.ator_id', ?, true)",
-                String.class, ator == null ? "" : ator.toString());
+        entityManager.createNativeQuery("select set_config('ebd.ator_id', :atorId, true)")
+                .setParameter("atorId", ator == null ? "" : ator.toString())
+                .getSingleResult();
     }
 }

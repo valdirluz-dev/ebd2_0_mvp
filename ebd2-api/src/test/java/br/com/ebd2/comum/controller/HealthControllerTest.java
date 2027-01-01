@@ -1,7 +1,6 @@
 package br.com.ebd2.comum.controller;
 
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -10,8 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.dao.DataAccessResourceFailureException;
-import org.springframework.jdbc.core.JdbcTemplate;
+import jakarta.persistence.PersistenceException;
 import org.springframework.web.filter.CorsFilter;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.test.web.servlet.MockMvc;
@@ -22,14 +20,14 @@ class HealthControllerTest {
 
     private MockMvc mockMvc;
 
-    private JdbcTemplate jdbcTemplate;
+    private DatabaseReadinessRepository readinessRepository;
 
     @BeforeEach
     void setUp() {
-        jdbcTemplate = mock(JdbcTemplate.class);
+        readinessRepository = mock(DatabaseReadinessRepository.class);
         var corsSource = new CorsSecurityConfig()
                 .corsConfigurationSource("http://localhost:5173,http://localhost:3000");
-        mockMvc = MockMvcBuilders.standaloneSetup(new HealthController(jdbcTemplate))
+        mockMvc = MockMvcBuilders.standaloneSetup(new HealthController(readinessRepository))
                 .addFilters(new CorsFilter(corsSource))
                 .build();
     }
@@ -43,8 +41,6 @@ class HealthControllerTest {
 
     @Test
     void readinessReturnsUpWhenDatabaseResponds() throws Exception {
-        when(jdbcTemplate.queryForObject("SELECT 1", Integer.class)).thenReturn(1);
-
         mockMvc.perform(get("/health/ready"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UP"));
@@ -52,8 +48,8 @@ class HealthControllerTest {
 
     @Test
     void readinessReturnsServiceUnavailableWhenDatabaseIsDown() throws Exception {
-        when(jdbcTemplate.queryForObject("SELECT 1", Integer.class))
-                .thenThrow(new DataAccessResourceFailureException("database unavailable"));
+        org.mockito.Mockito.doThrow(new PersistenceException("database unavailable"))
+                .when(readinessRepository).verificarConexao();
 
         mockMvc.perform(get("/health/ready"))
                 .andExpect(status().isServiceUnavailable())
