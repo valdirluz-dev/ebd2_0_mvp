@@ -1,0 +1,2 @@
+ALTER TABLE mensagem_sugestao
+    ADD COLUMN ativa BOOLEAN NOT NULL DEFAULT TRUE;
