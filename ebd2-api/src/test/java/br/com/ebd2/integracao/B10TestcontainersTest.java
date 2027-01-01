@@ -1,15 +1,20 @@
 package br.com.ebd2.integracao;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.net.URI;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
@@ -33,6 +38,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -78,6 +84,7 @@ class B10TestcontainersTest {
         registry.add("MATERIAIS_DATABASE_URL", MATERIAIS_POSTGRES::getJdbcUrl);
         registry.add("MATERIAIS_DATABASE_USER", MATERIAIS_POSTGRES::getUsername);
         registry.add("MATERIAIS_DATABASE_PASSWORD", MATERIAIS_POSTGRES::getPassword);
+        registry.add("API_URL_PUBLICA", () -> "http://localhost:8080");
         registry.add("JWT_SECRET", () -> "b10-test-only-secret-with-at-least-32-characters");
         registry.add("PROFESSOR_USERNAME", () -> PROFESSOR);
         registry.add("PROFESSOR_NOME", () -> "Professor de teste B10");
@@ -121,6 +128,50 @@ class B10TestcontainersTest {
                 Boolean.class));
         assertFalse(jdbc.getDataSource() == materiaisJdbc.getDataSource());
         assertEquals(2, materiaisDataSource.getMaximumPoolSize());
+    }
+
+    @Test
+    void imagemEnviadaPorProfessorPodeSerBaixadaSemTokenEAlunoNaoPodeEnviar() throws Exception {
+        BufferedImage imagem = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+        ByteArrayOutputStream pngBytes = new ByteArrayOutputStream();
+        assertTrue(javax.imageio.ImageIO.write(imagem, "png", pngBytes));
+        byte[] png = pngBytes.toByteArray();
+        MockMultipartFile arquivo = new MockMultipartFile(
+                "arquivo", "imagem.exe", "application/octet-stream", png);
+        JsonNode respostaUpload = json.readTree(mockMvc.perform(
+                multipart("/api/v1/imagens")
+                        .file(arquivo)
+                        .header("Authorization", "Bearer " + professorToken))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString());
+        String url = respostaUpload.get("url").asString();
+        assertTrue(url.startsWith("http://localhost:8080/api/v1/imagens/"));
+
+        var respostaDownload = mockMvc.perform(get(URI.create(url).getPath()))
+                .andExpect(status().isOk())
+                .andReturn().getResponse();
+        assertEquals("image/png", respostaDownload.getContentType());
+        assertEquals("nosniff", respostaDownload.getHeader("X-Content-Type-Options"));
+        assertTrue(respostaDownload.getHeader("Cache-Control").contains("immutable"));
+        assertArrayEquals(png, respostaDownload.getContentAsByteArray());
+
+        UUID aluno = criarAluno();
+        String tokenAluno = autenticarAluno(aluno, STUDENT_TEMP_PASSWORD);
+        MockMultipartFile imagemJpgFalsa = new MockMultipartFile(
+                "file", "arquivo.jpg", "image/jpeg",
+                new byte[] {'M', 'Z', 0, 0, 'P', 'E', 0, 0});
+        mockMvc.perform(multipart("/api/v1/imagens")
+                .file(imagemJpgFalsa)
+                .header("Authorization", "Bearer " + tokenAluno))
+                .andExpect(status().isForbidden());
+
+        JsonNode erroImagem = json.readTree(mockMvc.perform(
+                multipart("/api/v1/imagens")
+                        .file(imagemJpgFalsa)
+                        .header("Authorization", "Bearer " + professorToken))
+                .andExpect(status().isUnsupportedMediaType())
+                .andReturn().getResponse().getContentAsString());
+        assertEquals("IMAGEM_INVALIDA", erroImagem.get("codigo").asString());
     }
 
     @BeforeEach

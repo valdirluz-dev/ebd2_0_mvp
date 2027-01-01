@@ -1,0 +1,46 @@
+package br.com.ebd2.imagem.service;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+
+import java.util.UUID;
+
+import br.com.ebd2.comum.web.ErroApiException;
+import br.com.ebd2.imagem.armazenamento.ArmazenamentoImagem;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
+import org.springframework.mock.web.MockMultipartFile;
+
+class ImagemServiceTest {
+
+    private final ArmazenamentoImagem armazenamento = mock(ArmazenamentoImagem.class);
+    private final ImagemService service = new ImagemService(armazenamento, "https://api.exemplo.org");
+
+    @Test
+    void imagemAcimaDoLimiteERecusadaAntesDeSalvar() {
+        byte[] bytes = new byte[5 * 1024 * 1024 + 1];
+        MockMultipartFile arquivo = new MockMultipartFile("arquivo", "foto.png", "image/png", bytes);
+
+        ErroApiException exception = assertThrows(ErroApiException.class,
+                () -> service.salvar(arquivo, UUID.randomUUID()));
+
+        assertEquals(HttpStatus.PAYLOAD_TOO_LARGE, exception.status());
+        assertEquals("IMAGEM_GRANDE_DEMAIS", exception.codigo());
+        verifyNoInteractions(armazenamento);
+    }
+
+    @Test
+    void conteudoQueNaoCorrespondeAImagemERecusadoIndependenteDoNomeOuMimeDeclarado() {
+        MockMultipartFile arquivo = new MockMultipartFile(
+                "arquivo", "foto.jpg", "image/jpeg", "conteudo executavel".getBytes());
+
+        ErroApiException exception = assertThrows(ErroApiException.class,
+                () -> service.salvar(arquivo, UUID.randomUUID()));
+
+        assertEquals(HttpStatus.UNSUPPORTED_MEDIA_TYPE, exception.status());
+        assertEquals("IMAGEM_INVALIDA", exception.codigo());
+        verifyNoInteractions(armazenamento);
+    }
+}

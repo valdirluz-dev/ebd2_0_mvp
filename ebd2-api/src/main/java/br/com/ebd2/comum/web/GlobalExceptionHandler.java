@@ -66,6 +66,11 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     ResponseEntity<ErroApi> tratarArquivoGrande(MaxUploadSizeExceededException exception,
             HttpServletRequest request) {
+        if ("POST".equals(request.getMethod())
+                && "/api/v1/imagens".equals(request.getRequestURI())) {
+            return resposta(HttpStatus.PAYLOAD_TOO_LARGE, "IMAGEM_GRANDE_DEMAIS",
+                    "A imagem excede o limite de 5 MB", request, List.of(), Map.of());
+        }
         return resposta(HttpStatus.PAYLOAD_TOO_LARGE, "ARQUIVO_GRANDE_DEMAIS",
                 "O arquivo excede o limite permitido", request, List.of(), Map.of());
     }

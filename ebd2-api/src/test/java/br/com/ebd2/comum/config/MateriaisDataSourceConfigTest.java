@@ -93,7 +93,9 @@ class MateriaisDataSourceConfigTest {
                 .map(name -> name.substring(1, name.indexOf("__")))
                 .distinct()
                 .count() == principalFiles.size());
-        assertEquals(List.of("V1__cria_tabela_arquivo.sql"), materiaisFiles);
+        assertEquals(List.of(
+                "V1__cria_tabela_arquivo.sql",
+                "V2__cria_tabela_imagem.sql"), materiaisFiles);
         assertFalse(Files.exists(principalDirectory.resolve("materiais")));
     }
 

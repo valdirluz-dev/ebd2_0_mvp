@@ -92,6 +92,7 @@ public class CorsSecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/produtos", "/api/v1/produtos/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/materiais",
                                 "/api/v1/materiais/*/conteudo").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/imagens/*").permitAll()
                         .anyRequest().authenticated())
                 .addFilterBefore(new JwtAuthenticationFilter(jwtService, revokedSessions, jsonMapper),
                         UsernamePasswordAuthenticationFilter.class)
