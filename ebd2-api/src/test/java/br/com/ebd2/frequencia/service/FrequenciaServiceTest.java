@@ -23,6 +23,7 @@ import br.com.ebd2.frequencia.repository.FrequenciaRepository.Aula;
 import br.com.ebd2.frequencia.repository.FrequenciaRepository.Criterio;
 import br.com.ebd2.frequencia.repository.FrequenciaRepository.Frequencia;
 import br.com.ebd2.frequencia.repository.FrequenciaRepository.SaldoCriterio;
+import br.com.ebd2.notificacao.service.NotificacaoService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
@@ -31,7 +32,8 @@ import org.mockito.Mockito;
 class FrequenciaServiceTest {
 
     private final FrequenciaRepository repository = Mockito.mock(FrequenciaRepository.class);
-    private final FrequenciaService service = new FrequenciaService(repository);
+    private final NotificacaoService notificacoes = Mockito.mock(NotificacaoService.class);
+    private final FrequenciaService service = new FrequenciaService(repository, notificacoes);
 
     private final UUID aulaId = UUID.randomUUID();
     private final UUID alunoId = UUID.randomUUID();
@@ -157,5 +159,50 @@ class FrequenciaServiceTest {
         assertEquals("ALUNO_NAO_PRESENTE", erro.codigo());
         verify(repository, never()).inserirLancamento(
                 any(), any(), Mockito.anyInt(), any(), any(), any(), any());
+    }
+
+    @Test
+    void salvarMesmaFrequenciaNaoGeraNotificacao() {
+        when(repository.buscarFrequencia(aulaId, alunoId))
+                .thenReturn(Optional.of(new Frequencia(UUID.randomUUID(), "P")));
+
+        service.atualizarFrequencias(aulaId,
+                new AtualizarFrequenciasRequest(List.of(
+                        new AtualizarFrequenciasRequest.Item(alunoId, "P", false))));
+
+        verifyNoInteractions(notificacoes);
+    }
+
+    @Test
+    void tresCriteriosParaDoisAlunosGeramDuasNotificacoesPorAluno() {
+        UUID aluno2 = UUID.randomUUID();
+        UUID bibliaId = UUID.randomUUID();
+        UUID interacaoId = UUID.randomUUID();
+        UUID perguntasId = UUID.randomUUID();
+
+        when(repository.alunosAtivos(Set.of(alunoId, aluno2))).thenReturn(List.of(alunoId, aluno2));
+        when(repository.buscarCriterioAtivo("BIBLIA"))
+                .thenReturn(Optional.of(new Criterio(bibliaId, "BIBLIA", 4)));
+        when(repository.buscarCriterioAtivo("INTERACAO"))
+                .thenReturn(Optional.of(new Criterio(interacaoId, "INTERACAO", 3)));
+        when(repository.buscarCriterioAtivo("PERGUNTAS"))
+                .thenReturn(Optional.of(new Criterio(perguntasId, "PERGUNTAS", 2)));
+        when(repository.buscarFrequencia(aulaId, alunoId))
+                .thenReturn(Optional.of(new Frequencia(UUID.randomUUID(), "P")));
+        when(repository.buscarFrequencia(aulaId, aluno2))
+                .thenReturn(Optional.of(new Frequencia(UUID.randomUUID(), "P")));
+
+        service.lancarCriterios(aulaId,
+                new LancarCriteriosRequest(List.of(
+                        new LancarCriteriosRequest.Lancamento(alunoId, "BIBLIA"),
+                        new LancarCriteriosRequest.Lancamento(alunoId, "INTERACAO"),
+                        new LancarCriteriosRequest.Lancamento(aluno2, "PERGUNTAS"))));
+
+        verify(notificacoes).notificar(alunoId, "DRACMAS", "Dracmas atualizadas",
+                "+7: dracmas atualizadas nesta aula", "DRACMAS", aulaId);
+        verify(notificacoes).notificar(aluno2, "DRACMAS", "Dracmas atualizadas",
+                "+2: dracmas atualizadas nesta aula", "DRACMAS", aulaId);
+        verify(notificacoes, Mockito.times(2)).notificar(
+                any(), any(), any(), any(), any(), any());
     }
 }

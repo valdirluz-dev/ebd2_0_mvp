@@ -1,6 +1,7 @@
 package br.com.ebd2.frequencia.service;
 
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -19,6 +20,7 @@ import br.com.ebd2.frequencia.repository.FrequenciaRepository.Aula;
 import br.com.ebd2.frequencia.repository.FrequenciaRepository.Criterio;
 import br.com.ebd2.frequencia.repository.FrequenciaRepository.Frequencia;
 import br.com.ebd2.comum.web.ErroApiException;
+import br.com.ebd2.notificacao.service.NotificacaoService;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,9 +32,11 @@ public class FrequenciaService {
     private static final Set<String> PONTUALIDADES = Set.of("PONTUALIDADE_CULTO", "PONTUALIDADE_AULA");
 
     private final FrequenciaRepository repository;
+    private final NotificacaoService notificacoes;
 
-    public FrequenciaService(FrequenciaRepository repository) {
+    public FrequenciaService(FrequenciaRepository repository, NotificacaoService notificacoes) {
         this.repository = repository;
+        this.notificacoes = notificacoes;
     }
 
     @Transactional(readOnly = true)
@@ -56,6 +60,7 @@ public class FrequenciaService {
                 .collect(Collectors.toSet());
         validarAlunosAtivos(alunosSolicitados);
 
+        Map<UUID, Long> liquidoPorAluno = new LinkedHashMap<>();
         for (var item : request.itens()) {
             Frequencia anterior = repository.buscarFrequencia(aulaId, item.alunoId()).orElse(null);
             String situacaoAnterior = anterior == null ? null : anterior.situacao();
@@ -72,6 +77,7 @@ public class FrequenciaService {
                 for (var saldo : repository.listarSaldosCriterios(aulaId, item.alunoId())) {
                     repository.inserirAjusteReversaoPresenca(item.alunoId(),
                             Math.toIntExact(-saldo.liquido()), saldo.criterioId(), aulaId, aula.trimestreId());
+                    liquidoPorAluno.merge(item.alunoId(), -saldo.liquido(), Long::sum);
                 }
             } else if ("P".equals(item.situacao()) && !"P".equals(situacaoAnterior)) {
                 Criterio presenca = repository.buscarCriterioAtivo("PRESENCA")
@@ -81,21 +87,25 @@ public class FrequenciaService {
                     if (repository.saldoCriterio(aulaId, item.alunoId(), presenca.id()) <= 0) {
                         repository.inserirLancamento(item.alunoId(), "AJUSTE", presenca.dracmas(),
                                 "Presença restabelecida", presenca.id(), aulaId, aula.trimestreId());
+                        liquidoPorAluno.merge(item.alunoId(), (long) presenca.dracmas(), Long::sum);
                     }
                 } else {
                     repository.inserirLancamento(item.alunoId(), "CRITERIO", presenca.dracmas(),
                             null, presenca.id(), aulaId, aula.trimestreId());
+                    liquidoPorAluno.merge(item.alunoId(), (long) presenca.dracmas(), Long::sum);
                 }
                 if (situacaoAnterior != null) {
                     for (var criterio : repository.listarCriteriosRevertidos(aulaId, item.alunoId())) {
                         if (!criterio.criterioId().equals(presenca.id())) {
                             repository.inserirLancamento(item.alunoId(), "AJUSTE", Math.toIntExact(criterio.liquido()),
                                     "Critério restabelecido", criterio.criterioId(), aulaId, aula.trimestreId());
+                            liquidoPorAluno.merge(item.alunoId(), criterio.liquido(), Long::sum);
                         }
                     }
                 }
             }
         }
+        notificarLiquidoPorAluno(liquidoPorAluno, aulaId);
     }
 
     @Transactional(readOnly = true)
@@ -166,6 +176,13 @@ public class FrequenciaService {
             repository.inserirLancamento(lancamento.alunoId(), "CRITERIO", criterio.dracmas(),
                     null, criterio.id(), aulaId, aula.trimestreId());
         }
+
+        Map<UUID, Long> liquidoPorAluno = new LinkedHashMap<>();
+        for (var lancamento : request.lancamentos()) {
+            Criterio criterio = criterios.get(lancamento.criterio());
+            liquidoPorAluno.merge(lancamento.alunoId(), (long) criterio.dracmas(), Long::sum);
+        }
+        notificarLiquidoPorAluno(liquidoPorAluno, aulaId);
     }
 
     @Transactional(readOnly = true)
@@ -219,6 +236,23 @@ public class FrequenciaService {
         if (request.lancamentos().stream().anyMatch(item -> item == null
                 || item.alunoId() == null || item.criterio() == null || item.criterio().isBlank())) {
             throw erro(HttpStatus.BAD_REQUEST, "VALIDACAO", "O lançamento de critério informado é inválido");
+        }
+    }
+
+    private void notificarLiquidoPorAluno(Map<UUID, Long> liquidoPorAluno, UUID aulaId) {
+        for (var entrada : liquidoPorAluno.entrySet()) {
+            long liquido = entrada.getValue();
+            if (liquido == 0) {
+                continue;
+            }
+            String valorComSinal = liquido > 0 ? "+" + liquido : String.valueOf(liquido);
+            notificacoes.notificar(
+                    entrada.getKey(),
+                    "DRACMAS",
+                    "Dracmas atualizadas",
+                    valorComSinal + ": dracmas atualizadas nesta aula",
+                    "DRACMAS",
+                    aulaId);
         }
     }
 
