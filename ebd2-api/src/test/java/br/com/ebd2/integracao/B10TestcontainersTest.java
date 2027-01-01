@@ -149,6 +149,22 @@ class B10TestcontainersTest {
     }
 
     @Test
+    void mensagensSugestaoPersistemEFiltramPeloJpaRepository() throws Exception {
+        JsonNode criada = resposta(api("POST", "/api/v1/mensagens-sugestao",
+                Map.of("texto", "Sugestão de integração", "caso", "ABAIXO_MEDIA",
+                        "criterioGrupo", "PRESENCA", "ativa", true),
+                professorToken).andExpect(status().isCreated()));
+        String id = criada.get("id").asString();
+
+        JsonNode listagem = resposta(api("GET",
+                "/api/v1/mensagens-sugestao?caso=ABAIXO_MEDIA&criterioGrupo=PRESENCA&ativa=true",
+                null, professorToken).andExpect(status().isOk()));
+
+        assertEquals(1, listagem.get("totalElements").asInt());
+        assertEquals(id, listagem.get("content").get(0).get("id").asString());
+    }
+
+    @Test
     void imagemEnviadaPorProfessorPodeSerBaixadaSemTokenEAlunoNaoPodeEnviar() throws Exception {
         byte[] png = pngValido();
         MockMultipartFile arquivo = new MockMultipartFile(

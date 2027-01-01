@@ -13,8 +13,8 @@ import java.util.UUID;
 import br.com.ebd2.comum.web.ErroApiException;
 import br.com.ebd2.sugestao.CasoSugestao;
 import br.com.ebd2.sugestao.CriterioGrupo;
+import br.com.ebd2.sugestao.domain.MensagemSugestao;
 import br.com.ebd2.sugestao.dto.MensagemSugestaoRequest;
-import br.com.ebd2.sugestao.dto.MensagemSugestaoResponse;
 import br.com.ebd2.sugestao.repository.MensagemSugestaoRepository;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -31,7 +31,7 @@ class MensagemSugestaoServiceTest {
                 () -> service.criar(new MensagemSugestaoRequest("Mensagem", CasoSugestao.ABAIXO_MEDIA, null, true)));
 
         assertEquals(HttpStatus.BAD_REQUEST, erro.status());
-        verify(repository, never()).criar(Mockito.any());
+        verify(repository, never()).save(Mockito.any());
     }
 
     @Test
@@ -41,7 +41,7 @@ class MensagemSugestaoServiceTest {
                         "Mensagem", CasoSugestao.ACIMA_MEDIA, CriterioGrupo.PRESENCA, true)));
 
         assertEquals(HttpStatus.BAD_REQUEST, erro.status());
-        verify(repository, never()).criar(Mockito.any());
+        verify(repository, never()).save(Mockito.any());
     }
 
     @Test
@@ -53,13 +53,13 @@ class MensagemSugestaoServiceTest {
 
         assertThrows(ErroApiException.class, () -> service.criarLote(List.of(valid, invalid)));
 
-        verify(repository, never()).criar(Mockito.any());
+        verify(repository, never()).save(Mockito.any());
     }
 
     @Test
     void atualizacaoInexistenteRetorna404() {
         UUID id = UUID.randomUUID();
-        when(repository.atualizar(id, request())).thenReturn(Optional.empty());
+        when(repository.findById(id)).thenReturn(Optional.empty());
 
         var erro = assertThrows(ErroApiException.class, () -> service.atualizar(id, request()));
 
@@ -69,11 +69,15 @@ class MensagemSugestaoServiceTest {
     @Test
     void cadastraCombinacaoValida() {
         var request = request();
-        var resposta = new MensagemSugestaoResponse(
-                UUID.randomUUID(), request.texto(), request.caso(), request.criterioGrupo(), request.ativa());
-        when(repository.criar(request)).thenReturn(resposta);
+        when(repository.save(Mockito.any())).thenAnswer(invocacao -> invocacao.getArgument(0));
 
-        assertEquals(resposta, service.criar(request));
+        var resposta = service.criar(request);
+
+        assertEquals(request.texto(), resposta.texto());
+        assertEquals(request.caso(), resposta.caso());
+        assertEquals(request.criterioGrupo(), resposta.criterioGrupo());
+        assertEquals(request.ativa(), resposta.ativa());
+        org.junit.jupiter.api.Assertions.assertNotNull(resposta.id());
     }
 
     private static MensagemSugestaoRequest request() {
