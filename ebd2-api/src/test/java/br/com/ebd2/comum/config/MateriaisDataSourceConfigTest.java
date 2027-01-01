@@ -24,39 +24,22 @@ import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.Location;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.DependsOn;
 import org.springframework.context.annotation.Primary;
-import org.springframework.jdbc.core.JdbcTemplate;
 
 class MateriaisDataSourceConfigTest {
 
     @Test
-    void templatesAreBoundToTheirOwnDataSourcesAndPrimaryTemplateIsPrimary() throws Exception {
-        DataSource principalDataSource = mock(DataSource.class);
-        DataSource materiaisDataSource = mock(DataSource.class);
-        MateriaisDataSourceConfig config = new MateriaisDataSourceConfig();
-
-        JdbcTemplate principalJdbc = config.jdbcTemplate(principalDataSource);
-        JdbcTemplate materiaisJdbc = config.materiaisJdbcTemplate(materiaisDataSource);
-
-        assertSame(principalDataSource, principalJdbc.getDataSource());
-        assertSame(materiaisDataSource, materiaisJdbc.getDataSource());
+    void dataSourcesAndFlywaysRemainSeparatedWithoutProductionJdbcTemplates() throws Exception {
         assertTrue(MateriaisDataSourceConfig.class
                 .getMethod("principalDataSource", String.class, String.class, String.class)
                 .isAnnotationPresent(Primary.class));
-        assertTrue(MateriaisDataSourceConfig.class
-                .getMethod("jdbcTemplate", DataSource.class)
-                .isAnnotationPresent(Primary.class));
-        assertTrue(MateriaisDataSourceConfig.class
-                .getMethod("materiaisJdbcTemplate", DataSource.class)
-                .isAnnotationPresent(Bean.class));
+        assertFalse(Arrays.stream(MateriaisDataSourceConfig.class.getMethods())
+                .anyMatch(method -> method.getReturnType().getSimpleName().equals("JdbcTemplate")));
         assertEquals("materiaisDataSource", MateriaisDataSourceConfig.class
                 .getMethod("principalDataSource", String.class, String.class, String.class)
                 .getAnnotation(DependsOn.class)
                 .value()[0]);
-        assertQualifier("jdbcTemplate", "principalDataSource");
-        assertQualifier("materiaisJdbcTemplate", "materiaisDataSource");
         assertQualifier("principalFlyway", "principalDataSource");
         assertQualifier("materiaisFlyway", "materiaisDataSource");
         assertEquals("principalFlyway", MateriaisDataSourceConfig.class

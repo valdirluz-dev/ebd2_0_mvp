@@ -42,9 +42,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.orm.jpa.EntityManagerFactoryInfo;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -64,10 +68,26 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(classes = Ebd2ApiApplication.class)
+@Import(B10TestcontainersTest.TestJdbcTemplateConfig.class)
 @AutoConfigureMockMvc
 @Testcontainers
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class B10TestcontainersTest {
+
+    @TestConfiguration
+    static class TestJdbcTemplateConfig {
+
+        @Bean("jdbcTemplate")
+        @Primary
+        JdbcTemplate principalJdbcTemplate(@Qualifier("principalDataSource") javax.sql.DataSource dataSource) {
+            return new JdbcTemplate(dataSource);
+        }
+
+        @Bean("materiaisJdbcTemplate")
+        JdbcTemplate materiaisJdbcTemplate(@Qualifier("materiaisDataSource") javax.sql.DataSource dataSource) {
+            return new JdbcTemplate(dataSource);
+        }
+    }
 
     private static final String PROFESSOR = "professor-b10";
     private static final String PROFESSOR_TEMP_PASSWORD = "SenhaTempB10!2026";
