@@ -55,7 +55,10 @@ A aplicação está organizada por módulos e camadas:
 - Rankings, desempenho, badges e encerramento de períodos.
 - Catálogo, acesso à loja e fluxo de pedidos.
 - Cadastro e consulta de materiais, incluindo arquivos e imagens.
+- Upload e gerenciamento de imagens compartilhadas.
 - Notificações, mensagens de sugestão, versículos e auditoria.
+- Temas individuais, inventário e catálogos administrativos de UI Kits.
+- Parâmetros configuráveis e estatísticas da turma.
 - Respostas de erro padronizadas, validação de entrada e endpoints de saúde.
 - Documentação OpenAPI/Swagger habilitada nos perfis locais e desabilitada em produção.
 
@@ -189,18 +192,22 @@ java -jar target/ebd2-api-0.0.1-SNAPSHOT.jar
 
 Todas as rotas de negócio usam o prefixo `/api/v1`. A tabela resume os principais grupos; consulte Swagger UI para parâmetros, formatos de payload e permissões de cada operação.
 
-| Grupo | Exemplos de rotas | Descrição |
-| --- | --- | --- |
-| Autenticação | `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /me` | Login, rotação de tokens e sessão do usuário |
-| Alunos | `GET /alunos`, `POST /alunos`, `PATCH /me`, `GET /perfis/{alunoId}` | Cadastro, consulta e perfil |
-| Calendário | `GET /calendario`, `GET /aulas`, `GET /periodos`, `POST /eventos` | Aulas, períodos e eventos |
-| Frequência | `GET /aulas/{aulaId}/frequencias`, `PUT /aulas/{aulaId}/frequencias` | Consulta e registro de frequência |
-| Justificativas | `POST /frequencias/{frequenciaId}/justificativas`, `GET /justificativas` | Envio e análise de justificativas |
-| Visitantes e dracmas | `POST /visitas`, `GET /alunos/{alunoId}/saldo`, `GET /alunos/{alunoId}/extrato` | Visitas, saldo e extrato |
-| Rankings | `GET /rankings/dracmas`, `GET /rankings/desempenho` | Consulta de rankings |
-| Loja e pedidos | `GET /produtos`, `POST /pedidos`, `GET /pedidos` | Catálogo e ciclo de pedidos |
-| Materiais | `GET /materiais`, `POST /materiais`, `GET /materiais/{id}/conteudo` | Catálogo e conteúdo de materiais |
-| Notificações | `GET /notificacoes`, `POST /notificacoes/{id}/ler` | Caixa de entrada e leitura |
+| Grupo                | Exemplos de rotas                                                                | Descrição                                                             |
+| -------------------- | -------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Autenticação         | `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /me`         | Login, rotação de tokens e sessão do usuário                          |
+| Alunos               | `GET /alunos`, `POST /alunos`, `PATCH /me`, `GET /perfis/{alunoId}`              | Cadastro, consulta e perfil                                           |
+| Calendário           | `GET /calendario`, `GET /aulas`, `GET /periodos`, `POST /eventos`                | Aulas, períodos e eventos                                             |
+| Frequência           | `GET /aulas/{aulaId}/frequencias`, `PUT /aulas/{aulaId}/frequencias`             | Consulta e registro de frequência                                     |
+| Justificativas       | `POST /frequencias/{frequenciaId}/justificativas`, `GET /justificativas`         | Envio e análise de justificativas                                     |
+| Visitantes e dracmas | `POST /visitas`, `GET /alunos/{alunoId}/saldo`, `GET /alunos/{alunoId}/extrato`  | Visitas, saldo e extrato                                              |
+| Rankings             | `GET /rankings/dracmas`, `GET /rankings/desempenho`                              | Consulta de rankings                                                  |
+| Loja e pedidos       | `GET /produtos`, `POST /pedidos`, `GET /pedidos`                                 | Catálogo e ciclo de pedidos                                           |
+| Materiais            | `GET /materiais`, `POST /materiais`, `GET /materiais/{id}/conteudo`              | Catálogo e conteúdo de materiais                                      |
+| Notificações         | `GET /notificacoes`, `POST /notificacoes/{id}/ler`                               | Caixa de entrada e leitura                                            |
+| Imagens              | `POST /imagens`, `GET /imagens/{id}`                                             | Upload público e URLs compartilhadas por produtos, perfis e materiais |
+| Temas e UI Kits      | `GET /temas`, `GET /alunos/meus-temas`, `POST /temas/{id}/comprar`               | Catálogo, manifestação visual, compra e inventário                    |
+| Administração        | `GET /auditoria`, `GET /estatisticas/turma`, `GET /parametros`                   | Auditoria, indicadores e parâmetros                                   |
+| Comunicações         | `GET /mensagens-sugestao`, `POST /versiculos/lote`, `POST /aniversario/resgatar` | Sugestões, versículos e resgate de aniversário                        |
 
 Rotas protegidas exigem `Authorization: Bearer <accessToken>`. Algumas consultas públicas, como calendário, rankings, catálogo de produtos e materiais, não exigem token; operações de escrita e dados restritos exigem autenticação e autorização por perfil.
 
