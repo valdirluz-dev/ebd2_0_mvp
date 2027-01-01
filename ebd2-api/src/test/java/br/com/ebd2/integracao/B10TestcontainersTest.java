@@ -125,6 +125,39 @@ class B10TestcontainersTest {
     }
 
     @Test
+    void acessoLojaAtualizaPresencaCancelamentoESemRegistro() throws Exception {
+        UUID alunoPresente = criarAluno();
+        UUID alunoSemRegistro = criarAluno();
+        String tokenPresente = autenticarAluno(alunoPresente, STUDENT_TEMP_PASSWORD);
+
+        LocalDate hoje = LocalDate.now(RECIFE);
+        LocalDate domingo = hoje.minusDays(hoje.getDayOfWeek().getValue() % 7);
+        LocalDate terca = domingo.plusDays(2);
+        UUID ebd = garantirAulaDaSemana("EBD", domingo);
+        UUID doutrina = garantirAulaDaSemana("DOUTRINA", terca);
+
+        registrarPresenca(ebd, alunoPresente, "P");
+        registrarPresenca(doutrina, alunoPresente, "FJ");
+
+        JsonNode liberado = resposta(api("GET", "/api/v1/alunos/" + alunoPresente + "/acesso-loja",
+                null, tokenPresente).andExpect(status().isOk()));
+        assertTrue(liberado.get("podeComprar").asBoolean());
+        assertTrue(liberado.get("motivo").isNull());
+
+        JsonNode semRegistro = resposta(api("GET", "/api/v1/alunos/" + alunoSemRegistro + "/acesso-loja",
+                null, professorToken).andExpect(status().isOk()));
+        assertFalse(semRegistro.get("podeComprar").asBoolean());
+        assertEquals("FALTA_EBD", semRegistro.get("motivo").asString());
+
+        api("POST", "/api/v1/aulas/" + ebd + "/cancelar", null, professorToken)
+                .andExpect(status().isNoContent());
+        JsonNode cancelada = resposta(api("GET", "/api/v1/alunos/" + alunoPresente + "/acesso-loja",
+                null, tokenPresente).andExpect(status().isOk()));
+        assertFalse(cancelada.get("podeComprar").asBoolean());
+        assertEquals("SEM_EBD_NA_SEMANA", cancelada.get("motivo").asString());
+    }
+
+    @Test
     void saldoNaoFicaNegativoQuandoRemocaoExcedeSaldo() throws Exception {
         UUID aluno = criarAluno();
         lancarSaldoInicial(aluno, 3);
@@ -675,6 +708,20 @@ class B10TestcontainersTest {
             }
         }
         throw new IllegalStateException("Não há datas livres para criar aula no trimestre de teste");
+    }
+
+    private UUID garantirAulaDaSemana(String tipo, LocalDate data) throws Exception {
+        UUID existente = jdbc.query("""
+                select id from aula where tipo = ? and data = ?
+                """, rs -> rs.next() ? rs.getObject("id", UUID.class) : null, tipo, data);
+        if (existente != null) {
+            jdbc.update("update aula set status = 'ATIVA' where id = ?", existente);
+            return existente;
+        }
+        JsonNode aula = resposta(api("POST", "/api/v1/aulas",
+                Map.of("tipo", tipo, "data", data.toString()), professorToken)
+                .andExpect(status().isCreated()));
+        return UUID.fromString(aula.get("id").asString());
     }
 
     private List<UUID> aulasComFrequenciaMinima(int minimo) throws Exception {
