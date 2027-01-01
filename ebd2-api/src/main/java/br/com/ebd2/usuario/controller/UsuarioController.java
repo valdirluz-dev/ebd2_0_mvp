@@ -10,6 +10,7 @@ import br.com.ebd2.usuario.dto.AtualizarAlunoRequest;
 import br.com.ebd2.usuario.dto.AtualizarAtivoRequest;
 import br.com.ebd2.usuario.dto.BackgroundResponse;
 import br.com.ebd2.usuario.dto.CriarAlunoRequest;
+import br.com.ebd2.usuario.dto.FotoUrlRequest;
 import br.com.ebd2.usuario.dto.PaginaResponse;
 import br.com.ebd2.usuario.dto.PatchMeRequest;
 import br.com.ebd2.usuario.dto.PerfilPublicoResponse;
@@ -108,6 +109,24 @@ public class UsuarioController {
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
         return usuarioService.listarAlunos(q, ativo, page, size);
+    }
+
+    @PutMapping(path = "/alunos/{alunoId}/foto", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasRole('PROFESSOR')")
+    @SecurityRequirement(name = "bearerAuth")
+    public FotoResponse enviarFotoAluno(
+            @PathVariable UUID alunoId,
+            @RequestParam("arquivo") MultipartFile arquivo) {
+        return new FotoResponse(usuarioService.enviarFotoAluno(alunoId, arquivo));
+    }
+
+    @PutMapping(path = "/alunos/{alunoId}/foto", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasRole('PROFESSOR')")
+    @SecurityRequirement(name = "bearerAuth")
+    public FotoResponse definirFotoAluno(
+            @PathVariable UUID alunoId,
+            @Valid @RequestBody FotoUrlRequest request) {
+        return new FotoResponse(usuarioService.definirFotoAluno(alunoId, request.fotoUrl()));
     }
 
     @GetMapping("/alunos/{alunoId}")

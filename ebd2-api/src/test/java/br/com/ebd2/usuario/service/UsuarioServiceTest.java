@@ -162,6 +162,46 @@ class UsuarioServiceTest {
     }
 
     @Test
+    void professorPodeSubstituirFotoDoAlunoPorUpload() {
+        UUID alunoId = UUID.randomUUID();
+        UUID professorId = UUID.randomUUID();
+        String fotoAntiga = "https://cdn.exemplo.org/antiga.png";
+        String fotoNova = "https://api.exemplo.org/api/v1/imagens/"
+                + "e8c1f3a5-6d7b-4a2c-9f10-123456789abc";
+        when(usuarios.buscarAluno(alunoId)).thenReturn(Optional.of(
+                new UsuarioRepository.AlunoResumo(alunoId, "aluno", "Nome",
+                        LocalDate.of(2010, 1, 1), null, fotoAntiga, true, 0)));
+        when(imagens.salvar(any(), eq(professorId))).thenReturn(fotoNova);
+        MockMultipartFile arquivo = new MockMultipartFile(
+                "arquivo", "foto.png", "image/png", new byte[] {1});
+        UsuarioPrincipal professor = new UsuarioPrincipal(
+                professorId, "professor", "PROFESSOR", UUID.randomUUID(), false);
+
+        String resposta = UsuarioLogado.executarComo(professor,
+                () -> service.enviarFotoAluno(alunoId, arquivo));
+
+        assertEquals(fotoNova, resposta);
+        verify(writes).atualizarFoto(alunoId, fotoNova);
+        verify(imagens).liberar(fotoAntiga);
+    }
+
+    @Test
+    void professorPodeSubstituirFotoDoAlunoPorUrlHttps() {
+        UUID alunoId = UUID.randomUUID();
+        String fotoAntiga = "https://cdn.exemplo.org/antiga.png";
+        String fotoNova = "https://cdn.exemplo.org/nova.png";
+        when(usuarios.buscarAluno(alunoId)).thenReturn(Optional.of(
+                new UsuarioRepository.AlunoResumo(alunoId, "aluno", "Nome",
+                        LocalDate.of(2010, 1, 1), null, fotoAntiga, true, 0)));
+
+        String resposta = service.definirFotoAluno(alunoId, fotoNova);
+
+        assertEquals(fotoNova, resposta);
+        verify(writes).atualizarFoto(alunoId, fotoNova);
+        verify(imagens).liberar(fotoAntiga);
+    }
+
+    @Test
     void patchMeAppliesAcquiredBackground() throws Exception {
         UUID id = UUID.randomUUID();
         UUID backgroundId = UUID.randomUUID();

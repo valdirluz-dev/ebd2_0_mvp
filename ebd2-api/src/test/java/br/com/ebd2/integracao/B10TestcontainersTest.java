@@ -248,6 +248,70 @@ class B10TestcontainersTest {
                 "select count(*) from imagem where enviado_por = ?", Integer.class, aluno));
     }
 
+    @Test
+    void professorDefineFotoDoAlunoPorUrlOuUploadComAuditoria() throws Exception {
+        UUID aluno = criarAluno();
+        String alunoToken = autenticarAluno(aluno, STUDENT_TEMP_PASSWORD);
+        String urlExterna = "https://cdn.exemplo.org/foto-inicial.png";
+
+        JsonNode fotoPorUrl = resposta(api("PUT", "/api/v1/alunos/" + aluno + "/foto",
+                Map.of("fotoUrl", urlExterna), professorToken).andExpect(status().isOk()));
+        assertEquals(urlExterna, fotoPorUrl.get("fotoUrl").asString());
+
+        MockMultipartFile arquivo = new MockMultipartFile(
+                "arquivo", "foto.png", "image/png", pngValido());
+        JsonNode fotoPorUpload = json.readTree(mockMvc.perform(
+                multipart("/api/v1/alunos/" + aluno + "/foto")
+                        .file(arquivo)
+                        .with(request -> {
+                            request.setMethod("PUT");
+                            return request;
+                        })
+                        .header("Authorization", "Bearer " + professorToken))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        String fotoUrl = fotoPorUpload.get("fotoUrl").asString();
+        UUID imagemId = UUID.fromString(fotoUrl.substring(fotoUrl.lastIndexOf('/') + 1));
+
+        JsonNode alunoDetalhe = resposta(api("GET", "/api/v1/alunos/" + aluno,
+                null, professorToken).andExpect(status().isOk()));
+        assertEquals(fotoUrl, alunoDetalhe.get("fotoUrl").asString());
+        JsonNode alunos = resposta(api("GET", "/api/v1/alunos?size=100",
+                null, professorToken).andExpect(status().isOk()));
+        boolean fotoNaLista = false;
+        for (JsonNode item : alunos.get("content")) {
+            if (aluno.toString().equals(item.get("id").asString())
+                    && fotoUrl.equals(item.get("fotoUrl").asString())) {
+                fotoNaLista = true;
+                break;
+            }
+        }
+        assertTrue(fotoNaLista);
+
+        UUID professorId = jdbc.queryForObject(
+                "select id from usuario where nome_usuario = ?", UUID.class, PROFESSOR);
+        assertTrue(jdbc.queryForObject("""
+                select exists (
+                    select 1 from log_auditoria
+                     where ator_id = ? and entidade = 'usuario' and entidade_id = ?
+                       and dados_depois ->> 'foto_caminho' = ?
+                )
+                """, Boolean.class, professorId, aluno, fotoUrl));
+
+        api("PUT", "/api/v1/alunos/" + aluno + "/foto",
+                Map.of("fotoUrl", "https://cdn.exemplo.org/foto-final.png"), professorToken)
+                .andExpect(status().isOk());
+        assertEquals(0, materiaisJdbc.queryForObject(
+                "select count(*) from imagem where id = ?", Integer.class, imagemId));
+
+        api("PUT", "/api/v1/alunos/" + aluno + "/foto",
+                Map.of("fotoUrl", urlExterna), alunoToken).andExpect(status().isForbidden());
+        UUID professorComoAlunoId = jdbc.queryForObject(
+                "select id from usuario where nome_usuario = ?", UUID.class, PROFESSOR);
+        api("PUT", "/api/v1/alunos/" + professorComoAlunoId + "/foto",
+                Map.of("fotoUrl", urlExterna), professorToken).andExpect(status().isNotFound());
+    }
+
     @BeforeEach
     void prepararProfessorETrimestre() throws Exception {
         professorToken = autenticarProfessor();

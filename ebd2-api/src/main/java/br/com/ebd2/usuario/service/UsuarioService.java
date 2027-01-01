@@ -121,18 +121,29 @@ public class UsuarioService {
     public String atualizarMinhaFoto(MultipartFile arquivo, UUID usuarioId) {
         Usuario usuario = usuarios.buscarPorId(usuarioId)
                 .orElseThrow(() -> naoEncontrado("Usuário"));
-        String novaFotoUrl = imagens.salvar(arquivo, usuarioId);
-        try {
-            writes.atualizarFoto(usuarioId, novaFotoUrl);
-        } catch (RuntimeException exception) {
-            try {
-                imagens.descartar(novaFotoUrl);
-            } catch (RuntimeException falhaAoDescartar) {
-                exception.addSuppressed(falhaAoDescartar);
-            }
-            throw exception;
+        return substituirFoto(usuarioId, usuarioId, arquivo, usuario.fotoUrl());
+    }
+
+    @Transactional
+    public String enviarFotoAluno(UUID alunoId, MultipartFile arquivo) {
+        var aluno = usuarios.buscarAluno(alunoId)
+                .orElseThrow(() -> naoEncontrado("Aluno"));
+        UsuarioPrincipal professor = exigirUsuarioLogado();
+        return substituirFoto(alunoId, professor.id(), arquivo, aluno.fotoUrl());
+    }
+
+    @Transactional
+    public String definirFotoAluno(UUID alunoId, String fotoUrl) {
+        var aluno = usuarios.buscarAluno(alunoId)
+                .orElseThrow(() -> naoEncontrado("Aluno"));
+        String novaFotoUrl = validarFotoUrl(fotoUrl);
+        if (novaFotoUrl == null) {
+            throw validacao("A foto é obrigatória");
         }
-        imagens.liberar(usuario.fotoUrl());
+        if (!java.util.Objects.equals(aluno.fotoUrl(), novaFotoUrl)) {
+            writes.atualizarFoto(alunoId, novaFotoUrl);
+            imagens.liberar(aluno.fotoUrl());
+        }
         return novaFotoUrl;
     }
 
@@ -274,6 +285,13 @@ public class UsuarioService {
 
     private String validarFoto(JsonNode campo) {
         String fotoUrl = textoOpcional(campo, "fotoUrl", 255);
+        return validarFotoUrl(fotoUrl);
+    }
+
+    private String validarFotoUrl(String fotoUrl) {
+        if (fotoUrl != null && fotoUrl.length() > 255) {
+            throw validacao("O campo fotoUrl deve ter até 255 caracteres");
+        }
         if (fotoUrl == null) {
             return null;
         }
@@ -301,6 +319,23 @@ public class UsuarioService {
             return fotoAtual;
         }
         throw erro(HttpStatus.FORBIDDEN, "SEM_PERMISSAO", "Acesso não permitido");
+    }
+
+    private String substituirFoto(UUID usuarioId, UUID enviadoPor,
+            MultipartFile arquivo, String fotoAtual) {
+        String novaFotoUrl = imagens.salvar(arquivo, enviadoPor);
+        try {
+            writes.atualizarFoto(usuarioId, novaFotoUrl);
+        } catch (RuntimeException exception) {
+            try {
+                imagens.descartar(novaFotoUrl);
+            } catch (RuntimeException falhaAoDescartar) {
+                exception.addSuppressed(falhaAoDescartar);
+            }
+            throw exception;
+        }
+        imagens.liberar(fotoAtual);
+        return novaFotoUrl;
     }
 
     private void validarCamposPermitidos(JsonNode campos, List<String> permitidos) {
