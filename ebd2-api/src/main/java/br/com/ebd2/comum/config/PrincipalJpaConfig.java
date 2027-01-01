@@ -20,6 +20,7 @@ import org.springframework.transaction.PlatformTransactionManager;
                 "br.com.ebd2.comum.parametro",
                 "br.com.ebd2.auditoria.repository",
                 "br.com.ebd2.notificacao.repository",
+                "br.com.ebd2.justificativa.repository",
                 "br.com.ebd2.sugestao.repository",
                 "br.com.ebd2.versiculo.repository"
         },
@@ -39,6 +40,8 @@ public class PrincipalJpaConfig {
                         "br.com.ebd2.comum.parametro",
                         "br.com.ebd2.auditoria.domain",
                         "br.com.ebd2.notificacao.domain",
+                        "br.com.ebd2.frequencia.domain",
+                        "br.com.ebd2.justificativa.domain",
                         "br.com.ebd2.sugestao.domain",
                         "br.com.ebd2.versiculo.domain")
                 .persistenceUnit("principal")
