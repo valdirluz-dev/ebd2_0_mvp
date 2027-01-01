@@ -19,10 +19,13 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -60,6 +63,27 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpMessageNotReadableException.class)
     ResponseEntity<ErroApi> tratarJsonInvalido(HttpMessageNotReadableException exception, HttpServletRequest request) {
         return resposta(HttpStatus.BAD_REQUEST, "VALIDACAO", "O corpo da requisição é inválido",
+                request, List.of(), Map.of());
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    ResponseEntity<ErroApi> tratarRecursoNaoEncontrado(NoResourceFoundException exception,
+            HttpServletRequest request) {
+        return resposta(HttpStatus.NOT_FOUND, "NAO_ENCONTRADO", "Recurso não encontrado",
+                request, List.of(), Map.of());
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    ResponseEntity<ErroApi> tratarTipoArgumentoInvalido(MethodArgumentTypeMismatchException exception,
+            HttpServletRequest request) {
+        return resposta(HttpStatus.BAD_REQUEST, "VALIDACAO", "Um ou mais campos são inválidos",
+                request, List.of(), Map.of());
+    }
+
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    ResponseEntity<ErroApi> tratarParametroAusente(MissingServletRequestParameterException exception,
+            HttpServletRequest request) {
+        return resposta(HttpStatus.BAD_REQUEST, "VALIDACAO", "Um ou mais campos são inválidos",
                 request, List.of(), Map.of());
     }
 
@@ -102,12 +126,8 @@ public class GlobalExceptionHandler {
         if (encontrarSqlException(exception) != null) {
             return tratarErroBanco(exception, request);
         }
-        Throwable causa = exception;
-        while (causa.getCause() != null) {
-            causa = causa.getCause();
-        }
-        LOGGER.error("Erro interno tipo={} causa={} requestId={}",
-                exception.getClass().getSimpleName(), causa.getClass().getSimpleName(), MDC.get("requestId"));
+        LOGGER.error("Erro interno metodo={} rota={} requestId={}",
+                request.getMethod(), request.getRequestURI(), MDC.get("requestId"), exception);
         return resposta(HttpStatus.INTERNAL_SERVER_ERROR, "ERRO_INTERNO", "Ocorreu um erro interno",
                 request, List.of(), Map.of());
     }
@@ -131,27 +151,9 @@ public class GlobalExceptionHandler {
             mapping = mappingSqlState(sqlException.getSQLState(), mensagemSql, request.getRequestURI());
         }
         String sqlState = sqlException == null ? null : sqlException.getSQLState();
-        if (sqlState != null) {
-            if ("42703".equals(sqlState)) {
-                PSQLException postgresException = encontrarPSQLException(throwable);
-                var serverErrorMessage = postgresException == null
-                        ? null
-                        : postgresException.getServerErrorMessage();
-                String mensagemPrimaria = serverErrorMessage == null ? null : serverErrorMessage.getMessage();
-                String operacao = operacaoBanco(throwable, request);
-                if (mensagemPrimaria == null) {
-                    LOGGER.error("Erro de banco SQLSTATE={} operacao={} requestId={}",
-                            sqlState, operacao, MDC.get("requestId"));
-                } else {
-                    LOGGER.error("Erro de banco SQLSTATE={} operacao={} mensagemPostgres={} requestId={}",
-                            sqlState, operacao, mensagemPrimaria, MDC.get("requestId"));
-                }
-            } else if (sqlState.startsWith("23") || "P0001".equals(sqlState)) {
-                LOGGER.warn("Erro de banco SQLSTATE={} requestId={}", sqlState, MDC.get("requestId"));
-            } else {
-                LOGGER.error("Erro de banco SQLSTATE={} requestId={}", sqlState, MDC.get("requestId"));
-            }
-        }
+        LOGGER.error("Erro de banco SQLSTATE={} metodo={} rota={} operacao={} requestId={}",
+                sqlState, request.getMethod(), request.getRequestURI(), operacaoBanco(throwable, request),
+                MDC.get("requestId"), throwable);
         if (mapping == null) {
             return resposta(HttpStatus.INTERNAL_SERVER_ERROR, "ERRO_INTERNO", "Ocorreu um erro interno",
                     request, List.of(), Map.of());

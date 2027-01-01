@@ -3,9 +3,6 @@ package br.com.ebd2.comum.web;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.spy;
-import static org.mockito.Mockito.when;
 
 import br.com.ebd2.material.armazenamento.ArmazenamentoIndisponivelException;
 import ch.qos.logback.classic.Logger;
@@ -16,11 +13,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.postgresql.util.PSQLException;
 import org.postgresql.util.PSQLState;
-import org.postgresql.util.ServerErrorMessage;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 class GlobalExceptionHandlerTest {
 
@@ -46,7 +46,7 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
-    void sqlstate42703RegistraMensagemPostgresSemExporNaResposta() {
+    void sqlstate42703RegistraStackTraceSemExporDetalhesNaResposta() {
         MockHttpServletRequest request = requestMateriais();
 
         var response = handler.tratarDemais(new RuntimeException(erroColunaIndefinida()), request);
@@ -57,8 +57,10 @@ class GlobalExceptionHandlerTest {
         String log = mensagemLog();
         assertTrue(log.contains("SQLSTATE=42703"));
         assertTrue(log.contains("operacao=materiais.listar"));
-        assertTrue(log.contains("mensagemPostgres=" + MENSAGEM_POSTGRES));
+        assertTrue(log.contains("metodo=GET"));
+        assertTrue(log.contains("rota=/api/v1/materiais"));
         assertTrue(log.contains("requestId=" + REQUEST_ID));
+        assertTrue(appender.list.getFirst().getThrowableProxy().getStackTraceElementProxyArray().length > 0);
     }
 
     @Test
@@ -74,8 +76,61 @@ class GlobalExceptionHandlerTest {
         assertFalse(response.getBody().toString().contains(MENSAGEM_POSTGRES));
         String log = mensagemLog();
         assertTrue(log.contains("operacao=materiais.armazenamento.tamanhos"));
-        assertTrue(log.contains("mensagemPostgres=" + MENSAGEM_POSTGRES));
+        assertTrue(log.contains("metodo=GET"));
+        assertTrue(log.contains("rota=/api/v1/materiais"));
         assertTrue(log.contains("requestId=" + REQUEST_ID));
+        assertTrue(appender.list.getFirst().getThrowableProxy().getStackTraceElementProxyArray().length > 0);
+    }
+
+    @Test
+    void erroInternoRegistraStackTraceSemQueryStringOuParametros() {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/exemplo");
+        request.setQueryString("token=segredo&senha=secreta");
+        request.addParameter("filtro", "valor-sensivel");
+
+        var response = handler.tratarDemais(new IllegalStateException("Falha interna"), request);
+
+        assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, response.getStatusCode());
+        String log = mensagemLog();
+        assertTrue(log.contains("metodo=POST"));
+        assertTrue(log.contains("rota=/api/v1/exemplo"));
+        assertTrue(log.contains("requestId=" + REQUEST_ID));
+        assertFalse(log.contains("segredo"));
+        assertFalse(log.contains("secreta"));
+        assertFalse(log.contains("valor-sensivel"));
+        assertTrue(appender.list.getFirst().getThrowableProxy().getStackTraceElementProxyArray().length > 0);
+    }
+
+    @Test
+    void recursoNaoEncontradoRetorna404() {
+        var exception = new NoResourceFoundException(
+                HttpMethod.GET, "/api/v1/inexistente", "/api/v1/inexistente");
+
+        var response = handler.tratarRecursoNaoEncontrado(exception, requestMateriais());
+
+        assertEquals(HttpStatus.NOT_FOUND, response.getStatusCode());
+        assertEquals("NAO_ENCONTRADO", response.getBody().codigo());
+    }
+
+    @Test
+    void tipoDeArgumentoInvalidoRetorna400() {
+        var exception = new MethodArgumentTypeMismatchException(
+                "invalido", Long.class, "id", null, null);
+
+        var response = handler.tratarTipoArgumentoInvalido(exception, requestMateriais());
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        assertEquals("VALIDACAO", response.getBody().codigo());
+    }
+
+    @Test
+    void parametroObrigatorioAusenteRetorna400() {
+        var exception = new MissingServletRequestParameterException("pagina", "int");
+
+        var response = handler.tratarParametroAusente(exception, requestMateriais());
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        assertEquals("VALIDACAO", response.getBody().codigo());
     }
 
     private MockHttpServletRequest requestMateriais() {
@@ -83,12 +138,7 @@ class GlobalExceptionHandlerTest {
     }
 
     private PSQLException erroColunaIndefinida() {
-        PSQLException exception = spy(new PSQLException(
-                MENSAGEM_POSTGRES, PSQLState.UNDEFINED_COLUMN));
-        ServerErrorMessage serverErrorMessage = mock(ServerErrorMessage.class);
-        when(serverErrorMessage.getMessage()).thenReturn(MENSAGEM_POSTGRES);
-        when(exception.getServerErrorMessage()).thenReturn(serverErrorMessage);
-        return exception;
+        return new PSQLException(MENSAGEM_POSTGRES, PSQLState.UNDEFINED_COLUMN);
     }
 
     private String mensagemLog() {
