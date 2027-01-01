@@ -539,6 +539,37 @@ class B10TestcontainersTest {
     }
 
     @Test
+    void parametrosEditaveisAplicamValidacoesEAfetamProximoVisitante() throws Exception {
+        JsonNode parametros = resposta(api("GET", "/api/v1/parametros", null, professorToken)
+                .andExpect(status().isOk()));
+        assertTrue(parametros.isArray());
+
+        JsonNode atualizado = resposta(api("PUT", "/api/v1/parametros/DRACMAS_VISITANTE_CONVERTIDO",
+                Map.of("valor", 13), professorToken).andExpect(status().isOk()));
+        assertEquals("DRACMAS_VISITANTE_CONVERTIDO", atualizado.get("chave").asString());
+        assertEquals(13, atualizado.get("valor").asInt());
+
+        assertCodigo(api("PUT", "/api/v1/parametros/FREQUENCIA_MINIMA_PREMIO_PCT",
+                Map.of("valor", 101), professorToken).andExpect(status().isBadRequest()),
+                "VALIDACAO");
+        assertCodigo(api("PUT", "/api/v1/parametros/VISITAS_PARA_DECISAO",
+                Map.of("valor", 0), professorToken).andExpect(status().isBadRequest()),
+                "VALIDACAO");
+        assertCodigo(api("PUT", "/api/v1/parametros/CHAVE_INEXISTENTE",
+                Map.of("valor", 1), professorToken).andExpect(status().isNotFound()),
+                "NAO_ENCONTRADO");
+
+        UUID aluno = criarAluno();
+        UUID aula = criarAula();
+        JsonNode visita = respostaComStatus(api("POST", "/api/v1/visitas",
+                Map.of("aulaId", aula.toString(), "alunoId", aluno.toString(),
+                        "novoVisitante", Map.of("nome", "Visitante parâmetro novo",
+                                "convertido", true)),
+                professorToken), 201);
+        assertEquals(13, visita.get("dracmas").asInt());
+    }
+
+    @Test
     void notificacaoObrigatoriaParticipaDaTransacaoDoEvento() throws Exception {
         UUID aluno = criarAluno();
         UUID referencia = UUID.randomUUID();
