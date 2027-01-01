@@ -401,6 +401,67 @@ class B10TestcontainersTest {
     }
 
     @Test
+    void loteDeCriteriosGeraUmaNotificacaoPorAlunoEFrequenciaRepetidaNaoDuplica() throws Exception {
+        UUID aluno1 = criarAluno();
+        UUID aluno2 = criarAluno();
+        UUID aula = criarAula();
+
+        api("PUT", "/api/v1/aulas/" + aula + "/frequencias",
+                Map.of("itens", List.of(
+                        Map.of("alunoId", aluno1.toString(), "situacao", "P"),
+                        Map.of("alunoId", aluno2.toString(), "situacao", "P"))),
+                professorToken).andExpect(status().isNoContent());
+        jdbc.update("""
+                delete from notificacao
+                 where referencia_tipo = 'DRACMAS' and referencia_id = ?
+                """, aula);
+
+        List<String> codigos = jdbc.query("""
+                select codigo from criterio
+                 where ativo = true and codigo <> 'PRESENCA'
+                   and codigo not like 'PONTUALIDADE_%'
+                 order by codigo
+                 limit 3
+                """, (rs, rowNum) -> rs.getString("codigo"));
+        assertEquals(3, codigos.size());
+
+        api("POST", "/api/v1/aulas/" + aula + "/criterios",
+                Map.of("lancamentos", List.of(
+                        Map.of("alunoId", aluno1.toString(), "criterio", codigos.get(0)),
+                        Map.of("alunoId", aluno1.toString(), "criterio", codigos.get(1)),
+                        Map.of("alunoId", aluno2.toString(), "criterio", codigos.get(2)))),
+                professorToken).andExpect(status().isNoContent());
+
+        assertEquals(2, jdbc.queryForObject("""
+                select count(*) from notificacao
+                 where tipo = 'DRACMAS' and referencia_tipo = 'DRACMAS'
+                   and referencia_id = ?
+                """, Integer.class, aula));
+        assertEquals(1, jdbc.queryForObject("""
+                select count(*) from notificacao
+                 where destinatario_id = ? and tipo = 'DRACMAS'
+                   and referencia_tipo = 'DRACMAS' and referencia_id = ?
+                """, Integer.class, aluno1, aula));
+        assertEquals(1, jdbc.queryForObject("""
+                select count(*) from notificacao
+                 where destinatario_id = ? and tipo = 'DRACMAS'
+                   and referencia_tipo = 'DRACMAS' and referencia_id = ?
+                """, Integer.class, aluno2, aula));
+
+        api("PUT", "/api/v1/aulas/" + aula + "/frequencias",
+                Map.of("itens", List.of(
+                        Map.of("alunoId", aluno1.toString(), "situacao", "P"),
+                        Map.of("alunoId", aluno2.toString(), "situacao", "P"))),
+                professorToken).andExpect(status().isNoContent());
+
+        assertEquals(2, jdbc.queryForObject("""
+                select count(*) from notificacao
+                 where tipo = 'DRACMAS' and referencia_tipo = 'DRACMAS'
+                   and referencia_id = ?
+                """, Integer.class, aula));
+    }
+
+    @Test
     void criterioDuplicadoEPontualidadeDuplaRetornam409() throws Exception {
         UUID aluno = criarAluno();
         UUID aula = criarAula();

@@ -60,6 +60,10 @@
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/comum/web/ErroApiException.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/comum/web/GlobalExceptionHandler.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/comum/web/RequestContextFilter.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/estatisticas/controller/EstatisticasController.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/estatisticas/dto/EstatisticasTurmaResponse.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/estatisticas/repository/EstatisticasRepository.java
+/home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/estatisticas/service/EstatisticasService.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/frequencia/controller/FrequenciaController.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/frequencia/dto/AtualizarCriterioRequest.java
 /home/projetos_novos/ebd2_0_mvp/ebd2-api/src/main/java/br/com/ebd2/frequencia/dto/AtualizarFrequenciasRequest.java

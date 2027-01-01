@@ -1,6 +1,6 @@
 # EBD 2.0: prompts para completar a API
 
-Data: 31/12/2026. Base: código enviado (`ebd2_0_mvp-main`), documentos 03, 07, 11a e 13, e o contrato que o front já usa nas rotas simuladas.
+Data: 31/12/2026. Serviço de imagens (I01 a I06) definido em 01/01/2027. Base: código enviado (`ebd2_0_mvp-main`), documentos 03, 07, 11a e 13, e o contrato que o front já usa nas rotas simuladas.
 
 ## Como usar
 
@@ -31,9 +31,15 @@ Data: 31/12/2026. Base: código enviado (`ebd2_0_mvp-main`), documentos 03, 07, 
 | P16 | Badges no encerramento do trimestre | P14 |
 | P17 | Aniversário | P01, P09 |
 | P18 | Estatísticas da turma | |
-| P19 | Upload de imagens | |
-| P20 | Foto do perfil | P19 |
+| I01 | Imagens: armazenamento e upload | |
+| I02 | Imagens: foto do próprio usuário | I01 |
+| I03 | Imagens: professor define a foto do aluno | I02 |
+| I04 | Imagens: produtos, badges e materiais | I01 |
+| I05 | Imagens: limpeza, cota e backup | I02, I04 |
+| I06 | Front-end: upload e URL | I02, I03, I04 |
 | P21 | Front-end: desligar as simulações | o que já estiver publicado |
+
+Os prompts I01 a I06 substituem os antigos P19 e P20. Eles não dependem de P01 a P18 e podem ser feitos primeiro. Faça o I01 ao I04 antes do P14.
 
 ---
 
@@ -184,7 +190,7 @@ No escopo `GERAL`, `periodo` é `null`. A elegibilidade continua sendo do trimes
 ## P14. Badges: catálogo e concessão manual (US-037; RF-019)
 
 - `GET /badges` (autenticado): `[{id, codigo, nome, descricao, tipo, imagemUrl}]`; `tipo` = `SISTEMA` (`automatico`) ou `PERSONALIZADO`.
-- `POST /badges` (PROFESSOR) `{nome ≤60, descricao? ≤255, imagemUrl}`; imagem HTTPS obrigatória.
+- `POST /badges` (PROFESSOR) `{nome ≤60, descricao? ≤255, imagemUrl}`; imagem obrigatória (URL externa HTTPS ou URL devolvida pelo upload; ver I04).
 - `PUT /badges/{id}` (PROFESSOR): no de sistema só muda `imagemUrl`.
 - `GET /alunos/{alunoId}/badges` (autenticado, qualquer aluno): `[{id, nome, imagemUrl}]`, sem os removidos.
 - `POST /alunos/{alunoId}/badges` `{badgeId}` (PROFESSOR): já ativo `409 BADGE_JA_CONCEDIDO`; removido antes é restaurado.
@@ -233,22 +239,87 @@ Reabrir não retira badges; encerrar de novo não duplica. O endpoint passa de `
 
 A visão completa do aluno pelo professor (US-066) não precisa de rota nova: usa as rotas por `{alunoId}`.
 
-## P19. Upload de imagens (US-054)
+## Serviço de imagens: definição (vale para I01 a I06)
 
-**Decisão proposta, confirme antes de enviar:** o serviço de imagens ainda é "A DEFINIR" nos documentos. Este prompt guarda as imagens no segundo banco, o mesmo dos materiais, sem custo. A URL fica pública, protegida só por um UUID difícil de adivinhar, e há fotos de menores.
+| Imagem | Quem define | Upload | URL |
+|---|---|---|---|
+| Foto do próprio aluno | Aluno | sim | **não** |
+| Foto de qualquer aluno | Professor | sim | sim |
+| Foto do professor | Professor | sim | sim |
+| Produto físico e digital (o digital é o background) | Professor | sim | sim |
+| Badge | Professor | sim | sim |
+| Prévia de material | Professor | sim | sim |
 
-- Porta `ArmazenamentoImagem` (salvar, ler, excluir) com implementação Postgres.
-- Migration em `db/migration-materiais`: tabela nova `imagem` (id, content_type, tamanho, bytes, created_at). Não use a tabela `arquivo`, porque a limpeza de órfãos dos materiais a apagaria.
-- `POST /imagens` (PROFESSOR), multipart, campo `arquivo` (o front também envia `file` e `categoria`; ignore-os) → `{url}`.
-- `GET /imagens/{id}` público, com `Content-Type`, `nosniff` e cache longo (sobrescreva o `no-store`). Libere no `SecurityFilterChain`.
-- Até 5 MB (`413 IMAGEM_GRANDE_DEMAIS`); JPEG, PNG ou WebP conferidos pelos bytes (`415 IMAGEM_INVALIDA`); banco fora: `502 ARMAZENAMENTO_INDISPONIVEL`.
-- URL absoluta a partir da variável nova `API_URL_PUBLICA`, com no máximo 255 caracteres. Atualize `render.yaml` e `.env.example`.
+- Os arquivos enviados ficam no **banco de materiais** (segundo PostgreSQL), em tabela própria. O banco principal continua guardando só a URL, nas colunas que já existem.
+- URL externa informada pelo professor é guardada como está. O servidor **não** baixa a imagem.
+- O aluno não envia background: ele escolhe entre os que adquiriu (P08).
+- A leitura é pública (`<img>` não envia token e o visitante vê os rankings com foto). Quem tiver o link vê a imagem, inclusive foto de menor. A proteção é o UUID aleatório.
+- URLs externas já gravadas, inclusive por alunos, continuam valendo.
 
-## P20. Foto do perfil (US-005, US-054)
+## I01. Imagens: armazenamento e upload (US-054)
 
-- `PUT /me/foto` (autenticado), multipart `arquivo` → `{fotoUrl}`, com as validações do P19. Substitui a anterior.
+- Novo módulo `imagem`, com a porta `ArmazenamentoImagem` (salvar, ler, excluir) e uma implementação Postgres usando `materiaisJdbcTemplate`.
+- Migration nova em `db/migration-materiais`: tabela `imagem` (`id uuid` PK, `content_type`, `tamanho_bytes` com `CHECK` até 5242880, `conteudo bytea`, `enviado_por uuid`, `created_at`). **Não** use a tabela `arquivo`: a reconciliação dos materiais apagaria as imagens.
+- `ImagemService.salvar(MultipartFile, usuarioId)` devolve a URL: `{API_URL_PUBLICA}/api/v1/imagens/{id}`, com no máximo 255 caracteres. É o único ponto que valida arquivo.
+- Validações: até 5 MB (`413 IMAGEM_GRANDE_DEMAIS`, inclusive quando o estouro for o limite do multipart); somente JPEG, PNG ou WebP, identificados **pelos primeiros bytes** e não pelo nome ou `Content-Type` enviado (`415 IMAGEM_INVALIDA`; SVG e GIF são recusados); banco indisponível `502 ARMAZENAMENTO_INDISPONIVEL`.
+- `POST /imagens` (só PROFESSOR), multipart, campo `arquivo`. Aceite também `file`, que o front envia hoje; ignore `categoria`. Resposta `201 {url}`.
+- `GET /imagens/{id}` público (libere no `SecurityFilterChain` só o `GET`): `Content-Type` correto, `X-Content-Type-Options: nosniff`, `Cache-Control: public, max-age=31536000, immutable` (substitui o `no-store`). Inexistente: `404`. Uma imagem nunca muda de conteúdo; trocar a imagem gera id e URL novos.
+- Variável nova `API_URL_PUBLICA` (sem barra no final), em `application.yml`, `render.yaml` e `.env.example`. A aplicação não sobe sem ela.
+
+**Pronto quando:** o teste envia um PNG, baixa pela URL devolvida sem token e recebe os mesmos bytes; aluno recebe `403` no `POST /imagens`; um `.exe` renomeado para `.jpg` é recusado.
+
+## I02. Imagens: foto do próprio usuário (US-005, US-054)
+
+- `PUT /me/foto` (aluno e professor), multipart `arquivo` → `{fotoUrl}`. Usa o `ImagemService` e grava a URL em `usuario.foto_caminho`.
 - `DELETE /me/foto` → `204`.
-- Exclua a imagem antiga (do próprio armazenamento) também na moderação `DELETE /alunos/{id}/foto`. Sem transação entre os bancos: grave a nova, atualize o usuário e só então apague a antiga, com compensação em caso de falha.
+- `PATCH /me`: para **ALUNO**, `fotoUrl` só pode ser `null` (remove a foto) ou igual à atual. Qualquer outro valor: `403`, com o código de acesso negado já usado no projeto. A regra fica no service, não apenas na tela. Para PROFESSOR, continua aceitando URL HTTPS.
+- Não há transação entre os dois bancos: grave a imagem nova, atualize o usuário e só então libere a antiga. Se a atualização do usuário falhar, apague a nova. Falha ao apagar a antiga não desfaz a troca (o I05 recolhe a sobra).
+- Liberar a antiga significa apagar somente se for do nosso armazenamento e não estiver em uso em outro registro. Crie `ImagemService.liberar(url)` com essa regra, conferindo `usuario.foto_caminho`, `produto.imagem_url`, `badge.imagem_caminho` e `material.preview_url`.
+- Aplique `liberar` também na moderação `DELETE /alunos/{alunoId}/foto`.
+
+**Pronto quando:** aluno que tenta gravar uma URL pelo `PATCH /me` recebe `403`; trocar a foto três vezes deixa uma única linha em `imagem`; foto, perfil e rankings mostram a URL nova.
+
+## I03. Imagens: professor define a foto do aluno
+
+`PUT /alunos/{alunoId}/foto` (só PROFESSOR), em duas formas:
+- multipart `arquivo`: envia o arquivo;
+- JSON `{"fotoUrl": "https://..."}`: usa uma URL.
+
+Resposta `200 {fotoUrl}`. Aluno inexistente ou id que não é de aluno: `404`. Mesmas regras de substituição e liberação do I02. `GET /alunos` e `GET /alunos/{alunoId}` devem devolver `fotoUrl` (acrescente se faltar, sem remover campos). Para remover, continua o `DELETE /alunos/{alunoId}/foto`.
+
+**Pronto quando:** as duas formas funcionam, a alteração fica na auditoria como feita pelo professor e aluno recebe `403`.
+
+## I04. Imagens: produtos, badges e materiais
+
+Nesses cadastros a API continua recebendo **URL**. Para upload, o front chama antes `POST /imagens` e envia a URL devolvida. Não mude o formato das requisições.
+
+- Crie uma única validação de URL de imagem no módulo `imagem`: aceita HTTPS externa ou URL que comece com `API_URL_PUBLICA` (isso permite `http://localhost` no desenvolvimento). Para URL do nosso armazenamento, confira que a imagem existe (`400 VALIDACAO`).
+- Use-a em `produto.imagemUrl` (hoje é um `@Pattern` nos dois DTOs; respeite o limite da coluna), em `material.previewUrl` (hoje aceita HTTP; passe a exigir a regra acima só quando o valor mudar) e no `PATCH /me` e `PUT /alunos/{alunoId}/foto` quando vier URL.
+- Ao trocar ou remover a imagem de produto ou material, ou excluir o registro, chame `liberar(urlAntiga)` depois do commit.
+- Produto digital continua exigindo imagem.
+- As rotas de badge ainda não existem: o P14 deve usar esta mesma validação e o `liberar`.
+
+**Pronto quando:** produto criado com URL de upload e com URL externa funcionam; remover a imagem de um produto não apaga a imagem usada por outro.
+
+## I05. Imagens: limpeza, cota e backup
+
+- `POST /imagens/reconciliar` (PROFESSOR): apaga imagens com mais de 24 horas que não aparecem em nenhuma das quatro colunas do I02 → `{removidas, bytesLiberados}`. O prazo protege formulários ainda não salvos.
+- A resposta também traz `totalImagens` e `totalBytes`. O banco de materiais é dividido com os PDFs (1 GB no plano atual).
+- Backup: hoje o dump periódico não cobre o banco de materiais. Confira os workflows do repositório e proponha um dump **semanal** desse banco, cifrado e guardado em local privado (contém fotos de menores). Considere o limite de 5 GB de tráfego por mês antes de aumentar a frequência. Atualize a documentação de operação com o passo de restauração. Não crie serviço pago.
+
+**Pronto quando:** órfã antiga é apagada, órfã recente e imagem em uso permanecem.
+
+## I06. Front-end: upload e URL (repositório do front)
+
+- `components/ui/ImageUploadField.tsx`: adicione a propriedade `permitirUrl`. Com ela, o campo oferece duas opções, **Enviar arquivo** e **Usar URL**, com pré-visualização e remover. Remova o texto "Prévia local em memória".
+- Use o campo com `permitirUrl` em: produtos, badges, prévia de material (`MaterialFormDialog`) e foto do aluno na área do professor (chama `PUT /alunos/{id}/foto`).
+- `PerfilPage`: aluno vê **somente** enviar arquivo e remover; retire o campo de URL e não envie `fotoUrl` no `PATCH /me`. Professor vê as duas opções.
+- Redução antes do envio: 512 px para foto e badge; 1600 px para imagem de produto digital (background); 1024 px para produto físico e prévia de material. Hoje está fixo em 512.
+- Marque como `real` em `src/api/mock/registro.ts` as rotas `POST /imagens`, `PUT /me/foto`, `DELETE /me/foto` e acrescente `PUT /alunos/{id}/foto`.
+- Onde há foto ou imagem, mostre o avatar ou espaço padrão se o carregamento falhar.
+- Trate `IMAGEM_GRANDE_DEMAIS`, `IMAGEM_INVALIDA` e `ARMAZENAMENTO_INDISPONIVEL`. Rode testes e build.
+
+**Pronto quando:** não existe caminho na tela do aluno para informar uma URL, e a foto continua aparecendo depois de recarregar a página.
 
 ## P21. Front-end: desligar as simulações (repositório do front)
 

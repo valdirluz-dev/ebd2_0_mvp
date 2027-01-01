@@ -48,12 +48,20 @@ public class ProdutoRepository {
     }
 
     public Optional<ProdutoResponse> buscar(UUID id) {
+        return buscar(id, null);
+    }
+
+    public Optional<ProdutoResponse> buscar(UUID id, UUID alunoId) {
         return jdbc.query("""
                 select p.id, p.nome, p.descricao, p.tipo, p.preco, p.imagem_url, p.ativo,
-                       null::boolean as ja_adquirido
+                       case when p.tipo = 'DIGITAL' and ?::uuid is not null then exists (
+                           select 1
+                             from vw_backgrounds_do_aluno b
+                            where b.aluno_id = ?::uuid and b.produto_id = p.id
+                       ) else null end as ja_adquirido
                   from produto p
                  where p.id = ?
-                """, ProdutoRepository::mapearProduto, id).stream().findFirst();
+                """, ProdutoRepository::mapearProduto, alunoId, alunoId, id).stream().findFirst();
     }
 
     public UUID criar(String nome, String descricao, String tipo,

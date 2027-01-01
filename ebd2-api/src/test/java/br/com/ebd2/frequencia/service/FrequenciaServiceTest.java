@@ -177,6 +177,26 @@ class FrequenciaServiceTest {
     }
 
     @Test
+    void frequenciaPParaFNotificaLiquidoNegativoUmaVez() {
+        UUID presencaId = UUID.randomUUID();
+        UUID bibliaId = UUID.randomUUID();
+        when(repository.buscarFrequencia(aulaId, alunoId))
+                .thenReturn(Optional.of(new Frequencia(UUID.randomUUID(), "P")));
+        when(repository.listarSaldosCriterios(aulaId, alunoId)).thenReturn(List.of(
+                new SaldoCriterio(presencaId, 1),
+                new SaldoCriterio(bibliaId, 4)));
+
+        service.atualizarFrequencias(aulaId,
+                new AtualizarFrequenciasRequest(List.of(
+                        new AtualizarFrequenciasRequest.Item(alunoId, "F", false))));
+
+        verify(notificacoes).notificar(alunoId, "DRACMAS", "Dracmas atualizadas",
+                "-5: dracmas atualizadas nesta aula", "DRACMAS", aulaId);
+        verify(notificacoes, Mockito.times(1)).notificar(
+                any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
     void tresCriteriosParaDoisAlunosGeramDuasNotificacoesPorAluno() {
         UUID aluno2 = UUID.randomUUID();
         UUID bibliaId = UUID.randomUUID();

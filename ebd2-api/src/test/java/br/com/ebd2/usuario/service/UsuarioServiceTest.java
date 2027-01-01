@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -133,6 +134,21 @@ class UsuarioServiceTest {
 
         assertEquals("BACKGROUND_NAO_ADQUIRIDO", erro.codigo());
         verify(usuarios, never()).atualizarBackground(id, backgroundId);
+    }
+
+    @Test
+    void patchMeClearsAcquiredBackgroundWithNull() throws Exception {
+        UUID id = UUID.randomUUID();
+        Usuario usuario = usuario(id);
+        when(usuarios.buscarPorId(id)).thenReturn(Optional.of(usuario));
+        PatchMeRequest request = jsonMapper.readValue(
+                "{\"backgroundProdutoId\":null}", PatchMeRequest.class);
+
+        UsuarioLogado.executarComo(principal(id),
+                () -> service.atualizarMeuPerfil(request));
+
+        verify(usuarios, never()).alunoAdquiriuBackground(any(), any());
+        verify(usuarios).atualizarBackground(id, null);
     }
 
     @Test

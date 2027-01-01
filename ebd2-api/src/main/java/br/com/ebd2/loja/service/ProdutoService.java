@@ -39,7 +39,9 @@ public class ProdutoService {
 
     @Transactional(readOnly = true)
     public ProdutoResponse buscar(UUID id) {
-        ProdutoResponse produto = repository.buscar(id)
+        UsuarioPrincipal usuario = UsuarioLogado.usuarioAtual();
+        UUID alunoId = usuario != null && "ALUNO".equals(usuario.perfil()) ? usuario.id() : null;
+        ProdutoResponse produto = repository.buscar(id, alunoId)
                 .orElseThrow(() -> naoEncontrado());
         if (!produto.ativo() && !professorAtual()) {
             throw naoEncontrado();
