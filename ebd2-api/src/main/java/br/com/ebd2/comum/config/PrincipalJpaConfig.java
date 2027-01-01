@@ -19,6 +19,7 @@ import org.springframework.transaction.PlatformTransactionManager;
         basePackages = {
                 "br.com.ebd2.comum.parametro",
                 "br.com.ebd2.acesso.repository",
+                "br.com.ebd2.calendario.repository",
                 "br.com.ebd2.usuario.repository",
                 "br.com.ebd2.badge.repository",
                 "br.com.ebd2.imagem.repository",
@@ -46,6 +47,7 @@ public class PrincipalJpaConfig {
                 .packages(
                         "br.com.ebd2.comum.parametro",
                         "br.com.ebd2.acesso.domain",
+                        "br.com.ebd2.calendario.domain",
                         "br.com.ebd2.usuario.domain",
                         "br.com.ebd2.loja.domain",
                         "br.com.ebd2.material.domain",

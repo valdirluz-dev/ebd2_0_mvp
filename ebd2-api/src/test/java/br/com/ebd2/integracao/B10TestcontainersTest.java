@@ -1319,6 +1319,22 @@ class B10TestcontainersTest {
     }
 
     @Test
+    void gerarAulasPadraoEhIdempotente() throws Exception {
+        String inicio = "2037-01-01";
+        String fim = "2037-01-31";
+        JsonNode primeira = resposta(api("POST", "/api/v1/aulas/gerar",
+                Map.of("inicio", inicio, "fim", fim), professorToken).andExpect(status().isOk()));
+        JsonNode segunda = resposta(api("POST", "/api/v1/aulas/gerar",
+                Map.of("inicio", inicio, "fim", fim), professorToken).andExpect(status().isOk()));
+
+        assertTrue(primeira.get("criadas").asInt() > 0);
+        assertEquals(0, segunda.get("criadas").asInt());
+        assertEquals(primeira.get("criadas").asInt(), jdbc.queryForObject("""
+                select count(*) from aula where data between ? and ?
+                """, Integer.class, LocalDate.parse(inicio), LocalDate.parse(fim)));
+    }
+
+    @Test
     void elegibilidadeDaPremiacaoDesclassificaFrequenciaBaixaEFaltaRecente() throws Exception {
         UUID frequenciaBaixa = criarAluno();
         UUID faltaRecente = criarAluno();
