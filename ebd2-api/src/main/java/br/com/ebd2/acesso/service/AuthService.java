@@ -24,6 +24,8 @@ import br.com.ebd2.comum.security.UsuarioPrincipal;
 import br.com.ebd2.comum.web.ErroApiException;
 import br.com.ebd2.usuario.model.Usuario;
 import br.com.ebd2.usuario.repository.UsuarioRepository;
+import br.com.ebd2.comum.parametro.ParametroService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -44,8 +46,9 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder(10);
     private final SecureRandom secureRandom = new SecureRandom();
     private final String hashFicticio;
-    private final int tentativasMax;
-    private final int bloqueioMinutos;
+    private final ParametroService parametros;
+    private final int tentativasPadrao;
+    private final int bloqueioPadrao;
 
     public AuthService(UsuarioRepository usuarios, SessaoRepository sessoes, AuthWriteService writes,
             JwtService jwtService, RevokedSessionRegistry revokedSessions,
@@ -56,11 +59,24 @@ public class AuthService {
         this.writes = writes;
         this.jwtService = jwtService;
         this.revokedSessions = revokedSessions;
-        if (tentativasMax < 1 || bloqueioMinutos < 1) {
-            throw new IllegalArgumentException("Os limites de bloqueio de login devem ser positivos");
-        }
-        this.tentativasMax = tentativasMax;
-        this.bloqueioMinutos = bloqueioMinutos;
+        this.parametros = null;
+        this.tentativasPadrao = tentativasMax;
+        this.bloqueioPadrao = bloqueioMinutos;
+        this.hashFicticio = passwordEncoder.encode(UUID.randomUUID().toString());
+    }
+
+    @Autowired
+    public AuthService(UsuarioRepository usuarios, SessaoRepository sessoes, AuthWriteService writes,
+            JwtService jwtService, RevokedSessionRegistry revokedSessions,
+            ParametroService parametros) {
+        this.usuarios = usuarios;
+        this.sessoes = sessoes;
+        this.writes = writes;
+        this.jwtService = jwtService;
+        this.revokedSessions = revokedSessions;
+        this.parametros = parametros;
+        this.tentativasPadrao = 5;
+        this.bloqueioPadrao = 30;
         this.hashFicticio = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
@@ -76,6 +92,8 @@ public class AuthService {
         boolean senhaCorreta = passwordEncoder.matches(request.senha(), usuario.senhaHash());
         if (!senhaCorreta || !usuario.ativo()) {
             UsuarioPrincipal ator = principalPara(usuario, null);
+            int tentativasMax = parametro("LOGIN_TENTATIVAS_MAX", tentativasPadrao);
+            int bloqueioMinutos = parametro("LOGIN_BLOQUEIO_MINUTOS", bloqueioPadrao);
             UsuarioLogado.executarComo(ator,
                     () -> writes.registrarFalhaLogin(usuario.id(), tentativasMax, bloqueioMinutos));
             Usuario atual = usuarios.buscarPorId(usuario.id()).orElse(usuario);
@@ -209,6 +227,10 @@ public class AuthService {
         } catch (Exception exception) {
             throw new IllegalStateException("SHA-256 indisponível", exception);
         }
+    }
+
+    private int parametro(String chave, int padrao) {
+        return parametros == null ? padrao : parametros.obter(chave);
     }
 
     private record TokenOpaco(String valor) {

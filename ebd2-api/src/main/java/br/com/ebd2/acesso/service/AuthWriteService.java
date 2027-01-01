@@ -8,6 +8,8 @@ import java.util.UUID;
 import br.com.ebd2.acesso.repository.SessaoRepository;
 import br.com.ebd2.acesso.repository.SessaoRepository.RefreshRegistro;
 import br.com.ebd2.usuario.repository.UsuarioRepository;
+import br.com.ebd2.comum.parametro.ParametroService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,16 +21,24 @@ public class AuthWriteService {
 
     private final SessaoRepository sessoes;
     private final UsuarioRepository usuarios;
-    private final int sessoesAtivasMax;
+    private final ParametroService parametros;
+    private final int sessoesAtivasPadrao;
 
     public AuthWriteService(SessaoRepository sessoes, UsuarioRepository usuarios,
             @Value("${SESSOES_ATIVAS_MAX:5}") int sessoesAtivasMax) {
         this.sessoes = sessoes;
         this.usuarios = usuarios;
-        if (sessoesAtivasMax < 1) {
-            throw new IllegalArgumentException("SESSOES_ATIVAS_MAX deve ser positivo");
-        }
-        this.sessoesAtivasMax = sessoesAtivasMax;
+        this.parametros = null;
+        this.sessoesAtivasPadrao = sessoesAtivasMax;
+    }
+
+    @Autowired
+    public AuthWriteService(SessaoRepository sessoes, UsuarioRepository usuarios,
+            ParametroService parametros) {
+        this.sessoes = sessoes;
+        this.usuarios = usuarios;
+        this.parametros = parametros;
+        this.sessoesAtivasPadrao = 5;
     }
 
     @Transactional
@@ -42,6 +52,8 @@ public class AuthWriteService {
         usuarios.zerarFalhasLogin(usuarioId);
         List<UUID> revogadas = new ArrayList<>();
         List<UUID> ativas = sessoes.sessoesAtivas(usuarioId);
+        int sessoesAtivasMax = parametros == null
+                ? sessoesAtivasPadrao : parametros.obter("SESSOES_ATIVAS_MAX");
         while (ativas.size() >= sessoesAtivasMax) {
             UUID maisAntiga = ativas.removeFirst();
             sessoes.revogarSessao(maisAntiga, "LIMITE_SESSOES");

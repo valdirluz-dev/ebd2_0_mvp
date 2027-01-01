@@ -19,6 +19,8 @@ import br.com.ebd2.ranking.repository.RankingRepository.AulaFrequencia;
 import br.com.ebd2.ranking.repository.RankingRepository.FrequenciaTrimestre;
 import br.com.ebd2.ranking.repository.RankingRepository.LinhaRanking;
 import br.com.ebd2.ranking.repository.RankingRepository.Periodo;
+import br.com.ebd2.comum.parametro.ParametroService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,12 +29,18 @@ import org.springframework.transaction.annotation.Transactional;
 public class RankingService {
 
     private static final ZoneId FUSO_RECIFE = ZoneId.of("America/Recife");
-    private static final int FREQUENCIA_MINIMA_PREMIO_PCT = 80;
 
     private final RankingRepository repository;
+    private final ParametroService parametros;
 
     public RankingService(RankingRepository repository) {
+        this(repository, null);
+    }
+
+    @Autowired
+    public RankingService(RankingRepository repository, ParametroService parametros) {
         this.repository = repository;
+        this.parametros = parametros;
     }
 
     @Transactional(readOnly = true)
@@ -48,6 +56,7 @@ public class RankingService {
     @Transactional(readOnly = true)
     public DesempenhoResponse desempenho(UUID alunoId, String escopo) {
         EscopoRanking escopoValido = escopo(escopo, EscopoRanking.TRIMESTRE_ATUAL);
+        int frequenciaMinima = parametro("FREQUENCIA_MINIMA_PREMIO_PCT", 80);
         LocalDate hoje = LocalDate.now(FUSO_RECIFE);
         Periodo periodo = trimestreAtual(hoje);
         if (!repository.alunoExiste(alunoId)) {
@@ -66,11 +75,11 @@ public class RankingService {
         BigDecimal percentual = semFrequencia ? null : frequencia.percentual();
         boolean faltaNasUltimasTres = aulas.stream().anyMatch(aula -> "F".equals(aula.situacao()));
         boolean elegivel = !semFrequencia
-                && percentual.compareTo(BigDecimal.valueOf(FREQUENCIA_MINIMA_PREMIO_PCT)) >= 0
+                && percentual.compareTo(BigDecimal.valueOf(frequenciaMinima)) >= 0
                 && !faltaNasUltimasTres;
 
         String motivo = semFrequencia ? "SEM_FREQUENCIA"
-                : percentual.compareTo(BigDecimal.valueOf(FREQUENCIA_MINIMA_PREMIO_PCT)) < 0
+                : percentual.compareTo(BigDecimal.valueOf(frequenciaMinima)) < 0
                         ? "FREQUENCIA_BAIXA"
                 : faltaNasUltimasTres ? "FALTA_NAS_3_ULTIMAS" : null;
 
@@ -84,7 +93,7 @@ public class RankingService {
                         frequencia == null ? 0 : frequencia.aulasTotal(),
                         percentual),
                 new DesempenhoResponse.Elegibilidade(
-                        FREQUENCIA_MINIMA_PREMIO_PCT,
+                        frequenciaMinima,
                         percentual,
                         aulas.stream()
                                 .map(aula -> new DesempenhoResponse.UltimaAula(
@@ -127,6 +136,7 @@ public class RankingService {
 
     private List<ResultadoTrimestralResponse> calcularResultado(UUID periodoId) {
         LocalDate hoje = LocalDate.now(FUSO_RECIFE);
+        int frequenciaMinima = parametro("FREQUENCIA_MINIMA_PREMIO_PCT", 80);
         var faltasNasUltimasTres = repository.listarAlunosComFaltaNasUltimasTres(periodoId, hoje);
         int premiados = 0;
         var resultado = new ArrayList<ResultadoTrimestralResponse>();
@@ -135,10 +145,10 @@ public class RankingService {
             boolean faltaNasUltimasTres = faltasNasUltimasTres.contains(linha.alunoId());
             boolean semFrequencia = percentual == null;
             boolean elegivel = !semFrequencia
-                    && percentual.compareTo(BigDecimal.valueOf(FREQUENCIA_MINIMA_PREMIO_PCT)) >= 0
+                    && percentual.compareTo(BigDecimal.valueOf(frequenciaMinima)) >= 0
                     && !faltaNasUltimasTres;
             String motivo = semFrequencia ? "SEM_FREQUENCIA"
-                    : percentual.compareTo(BigDecimal.valueOf(FREQUENCIA_MINIMA_PREMIO_PCT)) < 0
+                    : percentual.compareTo(BigDecimal.valueOf(frequenciaMinima)) < 0
                             ? "FREQUENCIA_BAIXA"
                     : faltaNasUltimasTres ? "FALTA_NAS_3_ULTIMAS" : null;
             boolean premiado = elegivel && premiados < 3;
@@ -199,6 +209,10 @@ public class RankingService {
         } catch (IllegalArgumentException exception) {
             throw erro(HttpStatus.BAD_REQUEST, "VALIDACAO", "O escopo informado é inválido");
         }
+    }
+
+    private int parametro(String chave, int padrao) {
+        return parametros == null ? padrao : parametros.obter(chave);
     }
 
     private static ErroApiException erro(HttpStatus status, String codigo, String mensagem) {

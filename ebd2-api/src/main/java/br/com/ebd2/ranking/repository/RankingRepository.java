@@ -16,9 +16,6 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public class RankingRepository {
-
-    private static final int PRESENCA_MINIMA_ATIVO_PCT = 40;
-
     private final JdbcTemplate jdbc;
 
     public RankingRepository(JdbcTemplate jdbc) {
@@ -194,9 +191,13 @@ public class RankingRepository {
     public List<LinhaRanking> listarRanking(
             TipoRanking tipo, EscopoRanking escopo, UUID trimestreId, LocalDate hoje) {
         String sql = sqlRanking(tipo, escopo);
+        Integer presencaMinima = jdbc.queryForObject(
+                "select valor from parametro where chave = 'PRESENCA_MINIMA_ATIVO_PCT'",
+                Integer.class);
+        int limiteInatividade = presencaMinima == null ? 40 : presencaMinima;
         Object[] parametros = escopo == EscopoRanking.GERAL
-                ? new Object[]{hoje, PRESENCA_MINIMA_ATIVO_PCT}
-                : new Object[]{hoje, trimestreId, trimestreId, PRESENCA_MINIMA_ATIVO_PCT};
+                ? new Object[]{hoje, limiteInatividade}
+                : new Object[]{hoje, trimestreId, trimestreId, limiteInatividade};
         return jdbc.query(sql, (rs, rowNum) -> mapearLinha(rs), parametros);
     }
 

@@ -28,28 +28,33 @@ import br.com.ebd2.visita.repository.VisitaRepository.Periodo;
 import br.com.ebd2.visita.repository.VisitaRepository.Visitante;
 import br.com.ebd2.visita.repository.VisitaRepository.VisitanteDecisao;
 import br.com.ebd2.visita.repository.VisitaRepository.VisitanteTrimestre;
+import br.com.ebd2.comum.parametro.ParametroService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class VisitaService {
-
-    private static final int DRACMAS_VISITANTE_CONVERTIDO = 8;
-    private static final int DRACMAS_VISITANTE_NAO_CONVERTIDO = 10;
-    private static final int VISITAS_PARA_DECISAO = 3;
-    private static final int LIMITE_EXTRAS_TOP3_TRIMESTRE = 20;
     private static final ZoneId ZONA_RECIFE = ZoneId.of("America/Recife");
 
     private final VisitaRepository repository;
     private final UsuarioService usuarios;
     private final NotificacaoService notificacoes;
+    private final ParametroService parametros;
 
     public VisitaService(VisitaRepository repository, UsuarioService usuarios,
             NotificacaoService notificacoes) {
+        this(repository, usuarios, notificacoes, null);
+    }
+
+    @Autowired
+    public VisitaService(VisitaRepository repository, UsuarioService usuarios,
+            NotificacaoService notificacoes, ParametroService parametros) {
         this.repository = repository;
         this.usuarios = usuarios;
         this.notificacoes = notificacoes;
+        this.parametros = parametros;
     }
 
     @Transactional(readOnly = true)
@@ -97,7 +102,8 @@ public class VisitaService {
         int dracmas = 0;
         if (creditouDracmas) {
             dracmas = visitante.convertido()
-                    ? DRACMAS_VISITANTE_CONVERTIDO : DRACMAS_VISITANTE_NAO_CONVERTIDO;
+                    ? parametro("DRACMAS_VISITANTE_CONVERTIDO", 8)
+                    : parametro("DRACMAS_VISITANTE_NAO_CONVERTIDO", 10);
             repository.inserirLancamento(request.alunoId(), "VISITANTE", dracmas, null,
                     true, aula.trimestreId(), decisaoId);
             String descricao = visitante.convertido()
@@ -110,7 +116,7 @@ public class VisitaService {
         int visitas = repository.contarVisitas(visitante.id(),
                 repository.buscarTrimestre(aula.trimestreId()).orElseThrow());
         String decisao = trimestreVisitante == null ? null : trimestreVisitante.decisao();
-        if (visitas >= VISITAS_PARA_DECISAO && decisao == null) {
+        if (visitas >= parametro("VISITAS_PARA_DECISAO", 3) && decisao == null) {
             repository.marcarDecisaoPendente(decisaoId);
             decisao = "PENDENTE";
             UUID professorId = repository.buscarProfessorId()
@@ -191,16 +197,17 @@ public class VisitaService {
         if (repository.buscarSaldo(alunoId).isEmpty()) {
             throw naoEncontrado("Aluno");
         }
+        int limiteExtras = parametro("LIMITE_EXTRAS_TOP3_TRIMESTRE", 20);
         Periodo trimestre = trimestreAtual();
         if (trimestre == null) {
             boolean noTop3 = repository.estaNoTop3(alunoId);
-            return new DracmaResponse(noTop3, LIMITE_EXTRAS_TOP3_TRIMESTRE,
-                    0, noTop3 ? LIMITE_EXTRAS_TOP3_TRIMESTRE : null);
+            return new DracmaResponse(noTop3, limiteExtras,
+                    0, noTop3 ? limiteExtras : null);
         }
         int concedidos = repository.extrasConcedidos(alunoId, trimestre.id());
         boolean noTop3 = repository.estaNoTop3(alunoId);
-        return new DracmaResponse(noTop3, LIMITE_EXTRAS_TOP3_TRIMESTRE,
-                concedidos, noTop3 ? Math.max(0, LIMITE_EXTRAS_TOP3_TRIMESTRE - concedidos) : null);
+        return new DracmaResponse(noTop3, limiteExtras,
+                concedidos, noTop3 ? Math.max(0, limiteExtras - concedidos) : null);
     }
 
     @Transactional
@@ -269,14 +276,19 @@ public class VisitaService {
         if (!repository.estaNoTop3(alunoId)) {
             return;
         }
+        int limiteExtras = parametro("LIMITE_EXTRAS_TOP3_TRIMESTRE", 20);
         int concedidos = repository.extrasConcedidos(alunoId, trimestre.id());
-        int restantes = Math.max(0, LIMITE_EXTRAS_TOP3_TRIMESTRE - concedidos);
+        int restantes = Math.max(0, limiteExtras - concedidos);
         if (valor > restantes) {
             throw new ErroApiException(HttpStatus.CONFLICT, "LIMITE_EXTRAS_EXCEDIDO",
                     "O valor excede o limite de extras restante no trimestre",
-                    Map.of("limite", LIMITE_EXTRAS_TOP3_TRIMESTRE,
+                    Map.of("limite", limiteExtras,
                             "concedidos", concedidos, "extrasRestantes", restantes));
         }
+    }
+
+    private int parametro(String chave, int padrao) {
+        return parametros == null ? padrao : parametros.obter(chave);
     }
 
     private Periodo trimestreAtualObrigatorio() {
