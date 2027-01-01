@@ -6,7 +6,6 @@ import java.util.Set;
 
 import br.com.ebd2.comum.web.ErroApiException;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,24 +37,22 @@ public class ParametroService {
             Map.entry("SESSOES_ATIVAS_MAX", 5),
             Map.entry("BADGE_ACIMA_MEDIA_AULAS_MIN", 3));
 
-    private final JdbcTemplate jdbc;
+    private final ParametroRepository repository;
 
-    public ParametroService(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    public ParametroService(ParametroRepository repository) {
+        this.repository = repository;
     }
 
     public int obter(String chave) {
-        Integer valor = jdbc.query("""
-                select valor from parametro where chave = ?
-                """, rs -> rs.next() ? rs.getInt("valor") : null, chave);
-        if (valor == null) {
-            Integer padrao = VALORES_PADRAO.get(chave);
-            if (padrao == null) {
-                throw new IllegalStateException("Parâmetro obrigatório não cadastrado: " + chave);
-            }
-            return padrao;
-        }
-        return valor;
+        return repository.findById(chave)
+                .map(Parametro::getValor)
+                .orElseGet(() -> {
+                    Integer padrao = VALORES_PADRAO.get(chave);
+                    if (padrao == null) {
+                        throw new IllegalStateException("Parâmetro obrigatório não cadastrado: " + chave);
+                    }
+                    return padrao;
+                });
     }
 
     public static int padrao(String chave) {
@@ -68,38 +65,21 @@ public class ParametroService {
 
     @Transactional(readOnly = true)
     public List<ParametroResponse> listar() {
-        return jdbc.query("""
-                select chave, valor, descricao
-                  from parametro
-                 order by chave
-                """, (rs, rowNum) -> new ParametroResponse(
-                rs.getString("chave"),
-                rs.getInt("valor"),
-                rs.getString("descricao")));
+        return repository.findAllByOrderByChaveAsc().stream()
+                .map(parametro -> new ParametroResponse(
+                        parametro.getChave(), parametro.getValor(), parametro.getDescricao()))
+                .toList();
     }
 
     @Transactional
     public ParametroResponse atualizar(String chave, int valor) {
-        Map<String, Integer> atual = jdbc.query("""
-                select chave, valor, descricao
-                  from parametro
-                 where chave = ?
-                 for update
-                """, rs -> rs.next()
-                ? Map.of("valor", rs.getInt("valor"))
-                : null, chave);
-        if (atual == null) {
-            throw new ErroApiException(HttpStatus.NOT_FOUND, "NAO_ENCONTRADO",
-                    "Parâmetro não encontrado", Map.of("chave", chave));
-        }
+        Parametro parametro = repository.findByChaveForUpdate(chave)
+                .orElseThrow(() -> new ErroApiException(HttpStatus.NOT_FOUND, "NAO_ENCONTRADO",
+                        "Parâmetro não encontrado", Map.of("chave", chave)));
         validar(chave, valor);
-        jdbc.update("update parametro set valor = ? where chave = ?", valor, chave);
-        return jdbc.queryForObject("""
-                select chave, valor, descricao
-                  from parametro
-                 where chave = ?
-                """, (rs, rowNum) -> new ParametroResponse(
-                rs.getString("chave"), rs.getInt("valor"), rs.getString("descricao")), chave);
+        parametro.setValor(valor);
+        repository.save(parametro);
+        return new ParametroResponse(parametro.getChave(), parametro.getValor(), parametro.getDescricao());
     }
 
     private void validar(String chave, int valor) {

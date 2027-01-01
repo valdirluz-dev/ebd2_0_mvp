@@ -31,6 +31,7 @@ import java.util.concurrent.TimeUnit;
 import javax.imageio.ImageIO;
 
 import br.com.ebd2.Ebd2ApiApplication;
+import br.com.ebd2.comum.parametro.ParametroService;
 import br.com.ebd2.notificacao.service.NotificacaoService;
 import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.BeforeEach;
@@ -113,6 +114,9 @@ class B10TestcontainersTest {
 
     @Autowired
     private NotificacaoService notificacoes;
+
+    @Autowired
+    private ParametroService parametros;
 
     @Autowired
     private PlatformTransactionManager transactionManager;
@@ -846,6 +850,50 @@ class B10TestcontainersTest {
                                 "convertido", true)),
                 professorToken), 201);
         assertEquals(13, visita.get("dracmas").asInt());
+    }
+
+    @Test
+    void atualizacaoDeParametroAguardaTravaDaLinha() throws Exception {
+        String chave = "LOGIN_BLOQUEIO_MINUTOS";
+        int valor = jdbc.queryForObject(
+                "select valor from parametro where chave = ?", Integer.class, chave);
+        CountDownLatch linhaBloqueada = new CountDownLatch(1);
+        CountDownLatch liberarLinha = new CountDownLatch(1);
+        CountDownLatch atualizacaoIniciada = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> bloqueio = executor.submit(() ->
+                    new org.springframework.transaction.support.TransactionTemplate(transactionManager)
+                            .executeWithoutResult(status -> {
+                                jdbc.queryForObject(
+                                        "select valor from parametro where chave = ? for update",
+                                        Integer.class, chave);
+                                linhaBloqueada.countDown();
+                                try {
+                                    if (!liberarLinha.await(10, TimeUnit.SECONDS)) {
+                                        throw new IllegalStateException("Timeout aguardando liberação da trava");
+                                    }
+                                } catch (InterruptedException exception) {
+                                    Thread.currentThread().interrupt();
+                                    throw new IllegalStateException(exception);
+                                }
+                            }));
+            assertTrue(linhaBloqueada.await(5, TimeUnit.SECONDS));
+
+            Future<ParametroService.ParametroResponse> atualizacao = executor.submit(() -> {
+                atualizacaoIniciada.countDown();
+                return parametros.atualizar(chave, valor);
+            });
+            assertTrue(atualizacaoIniciada.await(5, TimeUnit.SECONDS));
+            assertFalse(atualizacao.isDone());
+            liberarLinha.countDown();
+
+            bloqueio.get(5, TimeUnit.SECONDS);
+            assertEquals(valor, atualizacao.get(5, TimeUnit.SECONDS).valor());
+        } finally {
+            liberarLinha.countDown();
+            executor.shutdownNow();
+        }
     }
 
     @Test
