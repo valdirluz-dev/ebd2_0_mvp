@@ -34,7 +34,8 @@ import org.springframework.transaction.PlatformTransactionManager;
                 "br.com.ebd2.ranking.repository",
                 "br.com.ebd2.frequencia.repository",
                 "br.com.ebd2.sugestao.repository",
-                "br.com.ebd2.versiculo.repository"
+                "br.com.ebd2.versiculo.repository",
+                "br.com.ebd2.temas.repository"
         },
         entityManagerFactoryRef = "principalEntityManagerFactory",
         transactionManagerRef = "principalTransactionManager")
@@ -64,7 +65,8 @@ public class PrincipalJpaConfig {
                         "br.com.ebd2.ranking.domain",
                         "br.com.ebd2.justificativa.domain",
                         "br.com.ebd2.sugestao.domain",
-                        "br.com.ebd2.versiculo.domain")
+                        "br.com.ebd2.versiculo.domain",
+                        "br.com.ebd2.temas.domain")
                 .persistenceUnit("principal")
                 .properties(Map.of("hibernate.hbm2ddl.auto", "validate"))
                 .build();

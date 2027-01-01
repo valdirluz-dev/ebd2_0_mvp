@@ -16,3 +16,7 @@
 
 - Rota nova: `GET /api/v1/alunos/{alunoId}/acesso-loja`, com `me` aceito.
 - Resposta: `{podeComprar, motivo, semanaInicio, semanaFim}`.
+
+# UI Kits
+
+- 2027-01-01: adiciona `GET /api/v1/temas`, `GET /api/v1/temas/{id}` e `GET /api/v1/temas/{id}/manifest` (públicos); `POST /api/v1/temas/{id}/comprar` (ALUNO); `GET /api/v1/alunos/meus-temas`, `GET|PUT|DELETE /api/v1/alunos/tema-ativo` (ALUNO); e `POST /api/v1/temas`, `PUT /api/v1/temas/{id}` (PROFESSOR). A compra retorna `201` com `{tema, adquiridoEm, ativo}`; ativar recebe `{temaId}`. O manifesto contém `id`, `nome`, `versao`, paletas `cores.light`/`dark` e os cinco assets principais.

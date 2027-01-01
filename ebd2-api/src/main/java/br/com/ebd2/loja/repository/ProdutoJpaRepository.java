@@ -11,6 +11,11 @@ public interface ProdutoJpaRepository extends JpaRepository<ProdutoEntity, UUID>
 
     boolean existsByImagemUrl(String imagemUrl);
 
+    @Query(value = """
+            select exists (select 1 from tema_ui_kit where produto_id = :produtoId)
+            """, nativeQuery = true)
+    boolean eTemaUiKit(@Param("produtoId") UUID produtoId);
+
     @Query(value = "select * from produto where id = :id for update", nativeQuery = true)
     java.util.Optional<ProdutoEntity> bloquearPorId(@Param("id") UUID id);
 

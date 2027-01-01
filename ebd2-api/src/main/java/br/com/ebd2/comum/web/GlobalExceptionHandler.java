@@ -217,7 +217,7 @@ public class GlobalExceptionHandler {
                 "ck_usuario_saldo", "uq_usuario_nome_usuario_ci", "uq_aula_tipo_data",
                 "uq_lancamento_criterio_aula", "uq_visita_visitante_aula",
                 "uq_lancamento_aniversario", "ex_periodo_sem_sobreposicao",
-                "uq_periodo_tipo_rotulo")) {
+                "uq_periodo_tipo_rotulo", "uq_tema_ui_kit_manifesto_slug")) {
             if (mensagem.contains(nome)) {
                 return nome;
             }
@@ -242,6 +242,8 @@ public class GlobalExceptionHandler {
                     "O período se sobrepõe a outro período");
             case "uq_periodo_tipo_rotulo" -> conflito("PERIODO_ROTULO_EM_USO",
                     "Já existe um período com esse rótulo");
+            case "uq_tema_ui_kit_manifesto_slug" -> conflito("MANIFESTO_ID_EM_USO",
+                    "O id do manifesto já está em uso");
             default -> null;
         };
     }

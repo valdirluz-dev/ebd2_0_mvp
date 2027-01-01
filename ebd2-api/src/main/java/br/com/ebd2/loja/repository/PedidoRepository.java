@@ -68,6 +68,10 @@ public class PedidoRepository {
         return itens.alunoPossuiProduto(alunoId, produtoId);
     }
 
+    public boolean eTemaUiKit(UUID produtoId) {
+        return produtos.eTemaUiKit(produtoId);
+    }
+
     public Optional<PeriodoCompra> bloquearPeriodo(LocalDate hoje) {
         return periodos.bloquearPeriodo(hoje).map(periodo ->
                 new PeriodoCompra(periodo.getId(), periodo.getEncerradoEm() != null));

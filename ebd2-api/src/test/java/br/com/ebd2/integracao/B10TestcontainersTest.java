@@ -529,6 +529,142 @@ class B10TestcontainersTest {
     }
 
     @Test
+    void uiKitCompraDebitaGeraInventarioAtivaDesativaEProtegeAdministracao() throws Exception {
+        UUID aluno = criarAluno();
+        lancarSaldoInicial(aluno, 50);
+        liberarAcessoLoja(aluno);
+        String alunoToken = autenticarAluno(aluno, STUDENT_TEMP_PASSWORD);
+        UUID tema = criarTema("Tema Cyber " + UUID.randomUUID(), "cyber_" + UUID.randomUUID().toString()
+                .replace("-", ""), 20);
+        int saldoAntes = saldo(aluno);
+
+        JsonNode manifesto = resposta(api("GET", "/api/v1/temas/" + tema + "/manifest",
+                null, null).andExpect(status().isOk()));
+        assertEquals(1, manifesto.get("versao").asInt());
+        assertTrue(resposta(api("GET", "/api/v1/temas", null, null)
+                .andExpect(status().isOk())).toString().contains(tema.toString()));
+
+        JsonNode adquirido = resposta(api("POST", "/api/v1/temas/" + tema + "/comprar",
+                null, alunoToken).andExpect(status().isCreated()));
+        assertEquals(tema.toString(), adquirido.get("tema").get("id").asString());
+        assertFalse(adquirido.get("ativo").asBoolean());
+        assertEquals(saldoAntes - 20, saldo(aluno));
+        assertEquals(1, jdbc.queryForObject("""
+                select count(*) from tema_ui_kit_inventario where aluno_id = ? and tema_id = ?
+                """, Integer.class, aluno, tema));
+        JsonNode meusTemas = resposta(api("GET", "/api/v1/alunos/meus-temas",
+                null, alunoToken).andExpect(status().isOk()));
+        assertEquals(1, meusTemas.size());
+        assertEquals(1, jdbc.queryForObject("""
+                select count(*) from lancamento_dracma
+                 where aluno_id = ? and origem = 'COMPRA' and valor = -20
+                """, Integer.class, aluno));
+        assertTrue(jdbc.queryForObject(
+                "select background_produto_id from usuario where id = ?", UUID.class, aluno) == null);
+
+        JsonNode duplicada = resposta(api("POST", "/api/v1/temas/" + tema + "/comprar",
+                null, alunoToken).andExpect(status().isConflict()));
+        assertEquals("PRODUTO_DIGITAL_JA_ADQUIRIDO", duplicada.get("codigo").asString());
+        assertEquals(1, jdbc.queryForObject(
+                "select count(*) from pedido where usuario_id = ?", Integer.class, aluno));
+
+        resposta(api("PUT", "/api/v1/alunos/tema-ativo", Map.of("temaId", tema), alunoToken)
+                .andExpect(status().isOk()));
+        assertEquals(tema.toString(), resposta(api("GET", "/api/v1/alunos/tema-ativo",
+                null, alunoToken).andExpect(status().isOk())).get("tema").get("id").asString());
+        assertEquals(1, jdbc.queryForObject(
+                "select count(*) from tema_ui_kit_ativo where aluno_id = ?", Integer.class, aluno));
+
+        UUID naoAdquirido = criarTema("Tema não adquirido " + UUID.randomUUID(),
+                "nao_adquirido_" + UUID.randomUUID().toString().replace("-", ""), 0);
+        JsonNode proibido = resposta(api("PUT", "/api/v1/alunos/tema-ativo",
+                Map.of("temaId", naoAdquirido), alunoToken).andExpect(status().isNotFound()));
+        assertEquals("NAO_ENCONTRADO", proibido.get("codigo").asString());
+        api("DELETE", "/api/v1/alunos/tema-ativo", null, alunoToken)
+                .andExpect(status().isNoContent());
+        assertEquals(0, jdbc.queryForObject(
+                "select count(*) from tema_ui_kit_ativo where aluno_id = ?", Integer.class, aluno));
+
+        api("POST", "/api/v1/temas", corpoTema("Tema não autorizado", "nao_autorizado", 0),
+                alunoToken).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void manifestoInvalidoTemaDespublicadoESaldoInsuficienteSaoRejeitados() throws Exception {
+        UUID aluno = criarAluno();
+        String alunoToken = autenticarAluno(aluno, STUDENT_TEMP_PASSWORD);
+        Map<String, Object> manifestoInvalido = new java.util.HashMap<>(manifestoTema("invalido", "Inválido"));
+        manifestoInvalido.put("cores", Map.of("light", Map.of("primary", "red")));
+        Map<String, Object> corpoInvalido = corpoTema("Tema inválido", "invalido", 1);
+        corpoInvalido.put("manifesto", manifestoInvalido);
+        JsonNode erroManifesto = resposta(api("POST", "/api/v1/temas", corpoInvalido, professorToken)
+                .andExpect(status().isBadRequest()));
+        assertEquals("MANIFESTO_INVALIDO", erroManifesto.get("codigo").asString());
+
+        UUID tema = criarTema("Tema indisponível " + UUID.randomUUID(),
+                "indisponivel_" + UUID.randomUUID().toString().replace("-", ""), 10);
+        String slugV2 = "indisponivel_v2_" + UUID.randomUUID().toString().replace("-", "");
+        Map<String, Object> atualizar = corpoTema(
+                "Tema indisponível atualizado", slugV2, 10);
+        atualizar.put("publicado", false);
+        atualizar.put("manifesto", manifestoTema(slugV2, "Tema indisponível atualizado", 2));
+        api("PUT", "/api/v1/temas/" + tema, atualizar, professorToken)
+                .andExpect(status().isOk());
+        api("GET", "/api/v1/temas/" + tema, null, null).andExpect(status().isNotFound());
+        api("POST", "/api/v1/temas/" + tema + "/comprar", null, alunoToken)
+                .andExpect(status().isNotFound());
+        assertTrue(resposta(api("GET", "/api/v1/temas?incluirNaoPublicados=true",
+                null, professorToken).andExpect(status().isOk())).toString().contains(tema.toString()));
+
+        UUID temaCaro = criarTema("Tema caro " + UUID.randomUUID(),
+                "caro_" + UUID.randomUUID().toString().replace("-", ""), 100);
+        liberarAcessoLoja(aluno);
+        JsonNode saldoInsuficiente = resposta(api("POST", "/api/v1/temas/" + temaCaro + "/comprar",
+                null, alunoToken).andExpect(status().isConflict()));
+        assertEquals("SALDO_INSUFICIENTE", saldoInsuficiente.get("codigo").asString());
+        assertEquals(0, jdbc.queryForObject(
+                "select count(*) from tema_ui_kit_inventario where aluno_id = ?", Integer.class, aluno));
+        assertEquals(0, jdbc.queryForObject(
+                "select count(*) from pedido where usuario_id = ?", Integer.class, aluno));
+    }
+
+    @Test
+    void comprasConcorrentesDoMesmoUiKitCriamUmaUnicaAquisicao() throws Exception {
+        UUID aluno = criarAluno();
+        lancarSaldoInicial(aluno, 20);
+        liberarAcessoLoja(aluno);
+        String alunoToken = autenticarAluno(aluno, STUDENT_TEMP_PASSWORD);
+        int saldoAntes = saldo(aluno);
+        UUID tema = criarTema("Tema concorrente " + UUID.randomUUID(),
+                "concorrente_" + UUID.randomUUID().toString().replace("-", ""), 11);
+        CountDownLatch inicio = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<Integer> primeira = executor.submit(() -> postarCompraTema(inicio, tema, alunoToken));
+            Future<Integer> segunda = executor.submit(() -> postarCompraTema(inicio, tema, alunoToken));
+            inicio.countDown();
+            List<Integer> status = List.of(
+                    primeira.get(30, TimeUnit.SECONDS),
+                    segunda.get(30, TimeUnit.SECONDS));
+
+            assertEquals(1, status.stream().filter(codigo -> codigo == 201).count());
+            assertEquals(1, status.stream().filter(codigo -> codigo == 409).count());
+            assertEquals(1, jdbc.queryForObject(
+                    "select count(*) from tema_ui_kit_inventario where aluno_id = ? and tema_id = ?",
+                    Integer.class, aluno, tema));
+            assertEquals(saldoAntes - 11, saldo(aluno));
+            assertEquals(1, jdbc.queryForObject(
+                    "select count(*) from pedido where usuario_id = ?", Integer.class, aluno));
+            assertEquals(1, jdbc.queryForObject("""
+                    select count(*) from lancamento_dracma
+                     where aluno_id = ? and origem = 'COMPRA' and valor = -11
+                    """, Integer.class, aluno));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
     void produtoGratuitoNaoExigeAcessoNemSaldoNemCriaDebito() throws Exception {
         UUID aluno = criarAluno();
         String alunoToken = autenticarAluno(aluno, STUDENT_TEMP_PASSWORD);
@@ -646,6 +782,12 @@ class B10TestcontainersTest {
         return api("POST", "/api/v1/pedidos", corpo, token).andReturn().getResponse().getStatus();
     }
 
+    private int postarCompraTema(CountDownLatch inicio, UUID tema, String token) throws Exception {
+        inicio.await();
+        return api("POST", "/api/v1/temas/" + tema + "/comprar", null, token)
+                .andReturn().getResponse().getStatus();
+    }
+
     private void liberarAcessoLoja(UUID aluno) throws Exception {
         LocalDate hoje = LocalDate.now(RECIFE);
         LocalDate domingo = hoje.minusDays(hoje.getDayOfWeek().getValue() % 7);
@@ -695,6 +837,48 @@ class B10TestcontainersTest {
         JsonNode produto = resposta(api("POST", "/api/v1/produtos", corpo, professorToken)
                 .andExpect(status().isCreated()));
         return UUID.fromString(produto.get("id").asString());
+    }
+
+    private UUID criarTema(String nome, String slug, int preco) throws Exception {
+        JsonNode tema = resposta(api("POST", "/api/v1/temas",
+                corpoTema(nome, slug, preco), professorToken).andExpect(status().isCreated()));
+        return UUID.fromString(tema.get("id").asString());
+    }
+
+    private Map<String, Object> corpoTema(String nome, String slug, int preco) {
+        return new java.util.HashMap<>(Map.of(
+                "nome", nome,
+                "descricao", "Tema de teste de integração",
+                "precoDracmas", preco,
+                "imagemPreviewUrl", "https://example.test/preview.webp",
+                "manifesto", manifestoTema(slug, nome)));
+    }
+
+    private Map<String, Object> manifestoTema(String slug, String nome) {
+        return manifestoTema(slug, nome, 1);
+    }
+
+    private Map<String, Object> manifestoTema(String slug, String nome, int versao) {
+        Map<String, Object> paleta = Map.of(
+                "primary", "#7545D6",
+                "background", "#F5F0FF",
+                "surface", "#FFFFFF",
+                "text", "#24163D");
+        return Map.of(
+                "id", slug,
+                "nome", nome,
+                "versao", versao,
+                "cores", Map.of("light", paleta, "dark", Map.of(
+                        "primary", "#B58AFF",
+                        "background", "#100B1B",
+                        "surface", "#211631",
+                        "text", "#F5EDFF")),
+                "assets", Map.of(
+                        "wallpaper", "/themes/test/wallpaper.webp",
+                        "rankingBackground", "/themes/test/ranking.webp",
+                        "avatarFrame", "/themes/test/avatar-frame.webp",
+                        "rankingFrame", "/themes/test/ranking-frame.webp",
+                        "loginBackground", "/themes/test/login.webp"));
     }
 
     @Test
