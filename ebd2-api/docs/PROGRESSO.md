@@ -8,7 +8,7 @@ Baseline: branch `feature/prompts-api`; `./mvnw verify` passou em 01/01/2027 (15
 | I02 | Concluído | `feat(usuario): foto própria com limpeza segura (I02)` | Upload, remoção, proteção do PATCH e limpeza pós-commit verificados. |
 | I03 | Concluído | `feat(usuario): foto do aluno definida pelo professor (I03)` | Upload e URL HTTPS; campos em listagem/detalhe e ator de auditoria verificados. |
 | I04 | Concluído | `feat(imagem): validação compartilhada e liberação segura (I04)` | URLs em produtos/perfis/materiais; referências compartilhadas e preview pós-commit verificados. |
-| I05 | Pendente | — | |
+| I05 | Bloqueado | `docs(progress): registra bloqueio de backup do I05` | Não há workflows de backup neste repositório. O backup semanal cifrado precisa de credencial do banco e segredo de criptografia, além de destino privado; não configurei nem criei código sem esse acesso. Reconciliação I05 ainda não implementada. |
 | P01 | Pendente | — | |
 | P02 | Pendente | — | |
 | P03 | Pendente | — | |
