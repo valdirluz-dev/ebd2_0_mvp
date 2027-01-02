@@ -92,6 +92,54 @@ class ManifestoTemaValidatorTest {
         assertEquals("MANIFESTO_INVALIDO", erro.codigo());
     }
 
+    @Test
+    void aceitaManifestoMinimoSemApresentacaoVisual() {
+        ManifestoTemaValidator.Manifesto manifesto = validator.validar(json("""
+                {"id": "promessa_estrelas", "nome": "Promessa das Estrelas", "versao": 1}
+                """));
+
+        assertEquals("promessa_estrelas", manifesto.slug());
+        assertEquals(1, manifesto.versao());
+    }
+
+    @Test
+    void aceitaManifestoDeUmUnicoModoComPaletaParcial() {
+        ManifestoTemaValidator.Manifesto manifesto = validator.validar(json("""
+                {
+                  "id": "noite", "nome": "Noite", "versao": 2,
+                  "modos": ["dark"],
+                  "cores": {"dark": {"primary": "#C09BFF"}}
+                }
+                """));
+
+        assertEquals("noite", manifesto.slug());
+        assertEquals(2, manifesto.versao());
+    }
+
+    @Test
+    void rejeitaModoDeAparenciaDesconhecido() {
+        JsonNode manifesto = json("""
+                {"id": "noite", "nome": "Noite", "versao": 1, "modos": ["sepia"]}
+                """);
+
+        ErroApiException erro = assertThrows(ErroApiException.class,
+                () -> validator.validar(manifesto));
+
+        assertEquals("MANIFESTO_INVALIDO", erro.codigo());
+    }
+
+    @Test
+    void continuaRejeitandoManifestoSemIdentificacao() {
+        JsonNode manifesto = json("""
+                {"nome": "Sem id", "versao": 1}
+                """);
+
+        ErroApiException erro = assertThrows(ErroApiException.class,
+                () -> validator.validar(manifesto));
+
+        assertEquals("MANIFESTO_INVALIDO", erro.codigo());
+    }
+
     private JsonNode json(String body) {
         return json.readTree(body);
     }

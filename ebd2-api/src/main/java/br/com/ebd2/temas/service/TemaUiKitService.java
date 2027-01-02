@@ -169,7 +169,7 @@ public class TemaUiKitService {
     }
 
     private TemaResponse resposta(TemaProjection tema) {
-        return new TemaResponse(tema.getId(), tema.getNome(), tema.getDescricao(),
+        return new TemaResponse(tema.getId(), tema.getChave(), tema.getNome(), tema.getDescricao(),
                 tema.getPrecoDracmas(), tema.getPublicado(), tema.getImagemPreviewUrl(),
                 tema.getManifestoUrl(), tema.getVersao(), tema.getCreatedAt(), tema.getUpdatedAt());
     }

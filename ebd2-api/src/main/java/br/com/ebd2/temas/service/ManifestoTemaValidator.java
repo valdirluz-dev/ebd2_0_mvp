@@ -13,10 +13,9 @@ public class ManifestoTemaValidator {
 
     private static final Pattern SLUG = Pattern.compile("[a-z0-9][a-z0-9_-]{0,79}");
     private static final Pattern COR = Pattern.compile("#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?");
-    private static final List<String> CORES_OBRIGATORIAS =
+    private static final List<String> CORES_VALIDADAS =
             List.of("primary", "background", "surface", "text");
-    private static final List<String> ASSETS_OBRIGATORIOS =
-            List.of("wallpaper", "rankingBackground", "avatarFrame", "rankingFrame", "loginBackground");
+    private static final List<String> MODOS = List.of("light", "dark");
 
     public Manifesto validar(JsonNode manifesto) {
         exigir(manifesto != null && manifesto.isObject(), "O manifesto deve ser um objeto JSON");
@@ -28,16 +27,31 @@ public class ManifestoTemaValidator {
         exigir(versaoNode != null && versaoNode.isIntegralNumber()
                 && versaoNode.intValue() > 0, "A versão do manifesto deve ser um inteiro positivo");
 
+        // A apresentação (cores, assets, modos) pertence ao frontend, que resolve o tema pela chave.
+        // Estes blocos são opcionais e, quando enviados, continuam sendo validados por segurança.
         JsonNode cores = manifesto.get("cores");
-        exigir(cores != null && cores.isObject(), "O manifesto precisa conter cores");
-        validarPaleta(cores.get("light"), "light");
-        validarPaleta(cores.get("dark"), "dark");
+        if (cores != null) {
+            exigir(cores.isObject(), "O campo cores deve ser um objeto");
+            validarPaletaOpcional(cores.get("light"), "light");
+            validarPaletaOpcional(cores.get("dark"), "dark");
+        }
 
         JsonNode assets = manifesto.get("assets");
-        exigir(assets != null && assets.isObject(), "O manifesto precisa conter assets");
-        for (String nomeAsset : ASSETS_OBRIGATORIOS) {
-            String valor = texto(assets, nomeAsset);
-            exigir(caminhoAssetValido(valor), "O asset " + nomeAsset + " deve ser um caminho válido");
+        if (assets != null) {
+            exigir(assets.isObject(), "O campo assets deve ser um objeto");
+            for (String nomeAsset : assets.propertyNames()) {
+                String valor = texto(assets, nomeAsset);
+                exigir(caminhoAssetValido(valor), "O asset " + nomeAsset + " deve ser um caminho válido");
+            }
+        }
+
+        JsonNode modos = manifesto.get("modos");
+        if (modos != null) {
+            exigir(modos.isArray() && !modos.isEmpty(), "O campo modos deve ser uma lista não vazia");
+            for (JsonNode modo : modos) {
+                exigir(modo.isTextual() && MODOS.contains(modo.stringValue()),
+                        "Os modos suportados devem ser light ou dark");
+            }
         }
 
         validarObjetoOpcional(manifesto, "tipografia");
@@ -48,10 +62,15 @@ public class ManifestoTemaValidator {
         return new Manifesto(slug, versaoNode.intValue());
     }
 
-    private void validarPaleta(JsonNode paleta, String modo) {
-        exigir(paleta != null && paleta.isObject(),
-                "A paleta " + modo + " deve ser um objeto");
-        for (String nomeCor : CORES_OBRIGATORIAS) {
+    private void validarPaletaOpcional(JsonNode paleta, String modo) {
+        if (paleta == null) {
+            return;
+        }
+        exigir(paleta.isObject(), "A paleta " + modo + " deve ser um objeto");
+        for (String nomeCor : CORES_VALIDADAS) {
+            if (paleta.get(nomeCor) == null) {
+                continue;
+            }
             String valor = texto(paleta, nomeCor);
             exigir(COR.matcher(valor).matches(),
                     "A cor " + modo + "." + nomeCor + " deve estar em hexadecimal");

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EBD 2.0</title>
+    <meta name="description" content="Sistema de gamificação da Escola Bíblica Dominical de jovens: rankings, dracmas, frequência, calendário e catálogo." />
+    <meta property="og:title" content="EBD 2.0" />
+    <meta property="og:description" content="Sistema de gamificação da Escola Bíblica Dominical de jovens: rankings, dracmas, frequência, calendário e catálogo." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('ebd2_theme');
+          var root = document.documentElement;
+          if (t === 'dark') {
+            root.setAttribute('data-theme', 'dark');
+            root.classList.add('dark');
+          } else {
+            root.setAttribute('data-theme', 'light');
+            root.classList.remove('dark');
+          }
+          var s = localStorage.getItem('ebd2_ui_kit_ultima_skin');
+          if (s && s !== 'default') {
+            root.setAttribute('data-skin', s);
+            // Temas de modo único: usa o último modo efetivo, sem alterar a preferência salva.
+            var m = localStorage.getItem('ebd2_ui_kit_ultimo_modo');
+            if (m === 'dark' || m === 'light') {
+              root.setAttribute('data-theme', m);
+              root.classList.toggle('dark', m === 'dark');
+            }
+          } else {
+            root.setAttribute('data-skin', 'default');
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

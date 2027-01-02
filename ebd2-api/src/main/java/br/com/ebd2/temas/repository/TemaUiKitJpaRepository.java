@@ -15,7 +15,8 @@ public interface TemaUiKitJpaRepository extends JpaRepository<TemaUiKitEntity, U
     @Query(value = """
             select p.id as id, p.nome as nome, p.descricao as descricao,
                    p.preco as "precoDracmas", p.ativo as publicado,
-                   p.imagem_url as "imagemPreviewUrl", t.manifesto_url as "manifestoUrl",
+                   p.imagem_url as "imagemPreviewUrl", t.manifesto_slug as chave,
+                   t.manifesto_url as "manifestoUrl",
                    t.versao as versao, t.created_at as "createdAt",
                    t.updated_at as "updatedAt"
               from tema_ui_kit t
@@ -28,7 +29,8 @@ public interface TemaUiKitJpaRepository extends JpaRepository<TemaUiKitEntity, U
     @Query(value = """
             select p.id as id, p.nome as nome, p.descricao as descricao,
                    p.preco as "precoDracmas", p.ativo as publicado,
-                   p.imagem_url as "imagemPreviewUrl", t.manifesto_url as "manifestoUrl",
+                   p.imagem_url as "imagemPreviewUrl", t.manifesto_slug as chave,
+                   t.manifesto_url as "manifestoUrl",
                    t.versao as versao, t.created_at as "createdAt",
                    t.updated_at as "updatedAt"
               from tema_ui_kit t
@@ -40,7 +42,8 @@ public interface TemaUiKitJpaRepository extends JpaRepository<TemaUiKitEntity, U
     @Query(value = """
             select p.id as id, p.nome as nome, p.descricao as descricao,
                    p.preco as "precoDracmas", p.ativo as publicado,
-                   p.imagem_url as "imagemPreviewUrl", t.manifesto_url as "manifestoUrl",
+                   p.imagem_url as "imagemPreviewUrl", t.manifesto_slug as chave,
+                   t.manifesto_url as "manifestoUrl",
                    t.versao as versao, t.created_at as "createdAt",
                    t.updated_at as "updatedAt"
               from tema_ui_kit t
@@ -64,7 +67,8 @@ public interface TemaUiKitJpaRepository extends JpaRepository<TemaUiKitEntity, U
     @Query(value = """
             select p.id as id, p.nome as nome, p.descricao as descricao,
                    p.preco as "precoDracmas", p.ativo as publicado,
-                   p.imagem_url as "imagemPreviewUrl", t.manifesto_url as "manifestoUrl",
+                   p.imagem_url as "imagemPreviewUrl", t.manifesto_slug as chave,
+                   t.manifesto_url as "manifestoUrl",
                    t.versao as versao, t.created_at as "createdAt",
                    t.updated_at as "updatedAt",
                    inv.adquirido_em as "adquiridoEm",
@@ -82,7 +86,8 @@ public interface TemaUiKitJpaRepository extends JpaRepository<TemaUiKitEntity, U
     @Query(value = """
             select p.id as id, p.nome as nome, p.descricao as descricao,
                    p.preco as "precoDracmas", p.ativo as publicado,
-                   p.imagem_url as "imagemPreviewUrl", t.manifesto_url as "manifestoUrl",
+                   p.imagem_url as "imagemPreviewUrl", t.manifesto_slug as chave,
+                   t.manifesto_url as "manifestoUrl",
                    t.versao as versao, t.created_at as "createdAt",
                    t.updated_at as "updatedAt",
                    ativo.ativado_em as "ativadoEm"
@@ -120,6 +125,7 @@ public interface TemaUiKitJpaRepository extends JpaRepository<TemaUiKitEntity, U
         Integer getPrecoDracmas();
         boolean getPublicado();
         String getImagemPreviewUrl();
+        String getChave();
         String getManifestoUrl();
         int getVersao();
         java.time.Instant getCreatedAt();

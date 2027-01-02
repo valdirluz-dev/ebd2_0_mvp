@@ -1,0 +1,8 @@
+{
+  "name": "EBD 2.0",
+  "description": "Sistema de gamificação da Escola Bíblica Dominical de jovens: rankings, dracmas, frequência, calendário e catálogo.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

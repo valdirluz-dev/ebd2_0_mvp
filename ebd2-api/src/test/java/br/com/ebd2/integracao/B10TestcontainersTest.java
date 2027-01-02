@@ -235,6 +235,7 @@ class B10TestcontainersTest {
 
         assertNotNull(tema);
         assertEquals(10, tema.get("precoDracmas").asInt());
+        assertEquals("promessa_estrelas", tema.get("chave").asString());
         assertEquals("/themes/promessa_estrelas/preview.jpg",
                 tema.get("imagemPreviewUrl").asString());
 
